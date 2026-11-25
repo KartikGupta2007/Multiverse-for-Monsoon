@@ -157,12 +157,14 @@ def condensed_notes(notes: list[str]) -> list[str]:
 @st.cache_data(show_spinner="Loading IMD observations…", max_entries=32)
 def nat_window(date: str):
     """8 IMD days ending on `date`: the state for `date` and for the day before, in one read."""
-    from twin.national.data import load_cube
-    end = pd.Timestamp(date)
-    ds = load_cube().sel(time=slice(end - pd.Timedelta(days=7), end)).load()
-    if ds.sizes["time"] != 8:
-        raise ValueError(f"Need 8 days ending {end.date()}, cube has {ds.sizes['time']}.")
-    return ds
+    from twin.national.data import load_state
+    return load_state(date, days=8)  # archive cube, then IMD real-time; unpublished last-day fields carried forward
+
+
+@st.cache_data(ttl=3600)
+def nat_latest():
+    from twin.national.data import latest_date
+    return latest_date().date()
 
 
 def nat_state(date: str, prev: bool = False):
@@ -190,8 +192,8 @@ def metrics_table():
 
 @st.cache_data(max_entries=256)
 def imd_point(var: str, date: str, lat: float, lon: float):
-    from twin.national.data import load_cube
-    v = float(load_cube()[var].sel(time=date).sel(lat=lat, lon=lon, method="nearest"))
+    from twin.national.data import load_period
+    v = float(load_period(date, date)[var].isel(time=0).sel(lat=lat, lon=lon, method="nearest"))
     return v if np.isfinite(v) else None
 
 
@@ -421,10 +423,11 @@ def sidebar():
 
 # ====================================================================== 1. National Twin
 def tab_national():
-    ui.intro("Observed IMD weather on any day since 1990, a 3-day AI forecast with its uncertainty, and how new "
-             "observations correct that forecast.")
+    ui.intro("India's weather today from IMD, a 3-day AI forecast with its uncertainty, and how NASA satellite rain "
+             "corrects that forecast. Pick any day since 1990 to replay it.")
+    latest = quiet(nat_latest) or Date(2025, 12, 31)
     c1, c2, c3, c4 = st.columns([1, 1, 1, 1.6])
-    d = c1.date_input("Date", value=Date(2022, 9, 4), min_value=Date(1990, 1, 9), max_value=Date(2024, 12, 31),
+    d = c1.date_input("Date", value=latest, min_value=Date(1990, 1, 9), max_value=latest,
                       key="nat_date", help="Observed day. The forecast starts the day after.")
     lead = c2.selectbox("Forecast day", [1, 2, 3], format_func=lambda x: f"Day +{x}", key="nat_lead")
     zoom = c3.selectbox("Zoom", list(ZOOM), format_func=ZOOM.get, key="nat_zoom")
@@ -438,6 +441,12 @@ def tab_national():
     state = ui.guard("IMD national state", nat_state, date)
     if state is None:
         return
+    if d == latest:
+        filled = state.attrs.get("filled") or []
+        late = sorted({VAR_LABEL[f.split()[0]].lower() for f in filled})
+        st.caption(f"**Live**: latest IMD data ({d:%d %b %Y}, provisional real-time release)"
+                   + (f". IMD has not published today's {' and '.join(late)} yet, so the day before is used."
+                      if late else ""))
     model_ready = (C.MODELS / "unet.pt").exists()
     fc = ui.guard("UNet forecast", nat_forecast, date, calm="") if model_ready else None
     obs = state[var].isel(time=-1)
@@ -493,7 +502,7 @@ def tab_national():
                      labels={"lead": "Forecast day", "mae": f"Mean error ({unit})", "model": ""})
         chart(ui.style(fig, 280), "nat_skill")
 
-    sat = var == "rain" and 2019 <= d.year <= 2024 and quiet(imerg_rain, date) is not None
+    sat = var == "rain" and quiet(imerg_rain, date) is not None
     if sat:
         ui.section("Satellite rain (NASA IMERG) corrects the forecast",
                    "The forecast issued the day before is blended with NASA's IMERG satellite rain for the same day. "
@@ -1316,9 +1325,9 @@ def bbmp_spots():
 @st.cache_data(show_spinner="Re-forecasting each day of the event…")
 def blr_rain_hindcast(start: str, end: str):
     """Observed IMD rain vs the day +1 forecast at Bengaluru, one read of the cube for the whole window."""
-    from twin.national.data import load_cube
+    from twin.national.data import load_period
     s, e = pd.Timestamp(start), pd.Timestamp(end)
-    cube = load_cube().sel(time=slice(s - pd.Timedelta(days=7), e)).load()
+    cube = load_period(str((s - pd.Timedelta(days=7)).date()), str(e.date()))
     model = nat_model()
     rows = []
     for d in pd.date_range(s, e):
