@@ -36,10 +36,19 @@ ready to call; nothing here needs UI-side computation beyond plotting.
 - `city_flood_nowcast(date, layers, hydro, source="imerg"|"imd", lake_fill=…)` → flood map from observed rain
   (satellite or gauges). For the Sept 2022 storm the satellite version catches 8 / 20 reported spots vs 21 % by chance.
 
+## National hazards (new module `twin.hazards`)
+- `hazard_outlook(date)` → per day: `heavy_rain`, `very_heavy_rain`, `heatwave` chance maps (0..1, share of the 10
+  forecast members meeting the IMD definition; heatwave normal = training-years climatology).
+- `kharif_stress(end, crop="rice", sow="06-15")` → season-to-date yield-loss proxy map (0..1, FAO-33 water balance from
+  observed IMD data; ignores irrigation). Check: Karnataka 2023 (declared drought) 0.28 vs 2022 0.07.
+
 ## Precomputed live outputs (`scripts/prepare_demo.py`, run before the demo)
 - `outputs/live_outlook.json` + `.npz` (`prob_d1..d3` flood chance maps on the city grid): 3-day flood outlook issued
   on the latest IMD day, with rain stats, flooded ha and exposure per day.
 - `outputs/live_nowcast.json` + `.npz` (`prob`, `mean_depth`): flood map from the latest IMERG Late satellite rain.
+- `outputs/live_hazards.json` + `.npz` (`heavy_rain_d1..3`, `very_heavy_rain_d1..3`, `heatwave_d1..3` on the
+  national grid `twin.config.NAT_LAT/NAT_LON`).
+- `outputs/kharif_stress.json` + `.npz` (`yield_loss` on the national grid).
 
 ## Hindcasts
 `outputs/hindcast_blr_flood_2022.json` (from `scripts/run_hindcast_flood.py`):

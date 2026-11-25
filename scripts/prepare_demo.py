@@ -4,6 +4,8 @@ Steps (each step reports and continues if it fails, so a missing network never b
   1. scripts/download_recent.py  - IMD real-time grids + IMERG Late (needs network; Earthdata login for IMERG)
   2. live 3-day Bengaluru flood outlook from the UNet forecast  -> outputs/live_outlook.npz + live_outlook.json
   3. satellite flood nowcast for the latest day (IMERG Late)     -> outputs/live_nowcast.npz + live_nowcast.json
+  4. national hazard outlook (heavy rain, heatwave chance)       -> outputs/live_hazards.npz + .json
+  5. kharif rice water stress, season to date                     -> outputs/kharif_stress.npz + .json
 Usage: .venv/bin/python -u scripts/prepare_demo.py [--skip-download]
 """
 import argparse
@@ -16,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from twin import config, flood, land, outlook  # noqa: E402
+from twin import config, flood, hazards, land, outlook  # noqa: E402
 from twin.national.data import latest_date  # noqa: E402
 
 
@@ -58,6 +60,21 @@ def main():
         save("live_nowcast", {"prob": n["prob"].astype("float32"), "mean_depth": n["mean_depth"].astype("float32")},
              {k: n[k] for k in ("date", "source", "rain_mean_mm", "rain_max_mm", "flooded_ha", "exposure")})
 
+    def do_hazards():
+        o = hazards.hazard_outlook(date)
+        save("live_hazards", {f"{k}_d{x['lead']}": x[k].values.astype("float32")
+                              for x in o for k in ("heavy_rain", "very_heavy_rain", "heatwave")},
+             {"issued": date, "days": [{"lead": x["lead"], "valid": x["valid"],
+                                        "cells_heavy_rain_chance_ge_30pct": int((x["heavy_rain"] >= 0.3).sum()),
+                                        "cells_heatwave_chance_ge_30pct": int((x["heatwave"] >= 0.3).sum())}
+                                       for x in o]})
+
+    def do_kharif():
+        k = hazards.kharif_stress(date, crop="rice")
+        save("kharif_stress", {"yield_loss": k.values}, {**k.attrs, "india_mean": float(k.mean())})
+
+    step("national hazard outlook (heavy rain, heatwave)", do_hazards)
+    step("kharif rice water stress, season to date", do_kharif)
     step("3-day flood outlook from the forecast", do_outlook)
     step("satellite flood nowcast (IMERG)", do_nowcast)
 
