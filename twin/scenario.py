@@ -203,6 +203,16 @@ def _burn_sources(burns, notes):
     return out
 
 
+def _site(geom, area_ha):
+    """Square of `area_ha` centred on a point guaranteed inside `geom` (lat/lon degrees, local metres scale)."""
+    from shapely.geometry import box
+
+    p = geom.representative_point()
+    half = math.sqrt(area_ha * 1e4) / 2
+    dx, dy = half / (111_320 * math.cos(math.radians(p.y))), half / 110_574
+    return box(p.x - dx, p.y - dy, p.x + dx, p.y + dy)
+
+
 def _spread_points(geom, step_deg=0.1):
     """Centroid for small areas; a regular 0.1° grid inside big ones (e.g. a whole state).
 
@@ -234,13 +244,16 @@ def run(edits, base: dict) -> dict:
     notes = []
     for e in [e for e in l_edits if e["type"] in NEEDS_PLACE and "geom" not in e]:
         name = e["where"]["name"]
-        geom, src = land.resolve_place(name, base.get("layers"))
+        geom, src = land.resolve_place(name, base.get("layers"), kind=e["where"].get("type"))
         if geom is None:
             notes.append(f"{e['type']} '{name}': ye jagah nahi mili — map pe polygon banao")
             l_edits.remove(e)
-        else:
-            e["geom"] = geom
-            notes.append(f"'{name}' → {src}")
+            continue
+        if e["type"] == "build":  # a named place is a ward or a lake, not a building: put a ~2 ha site in it
+            geom = _site(geom, 2.0)
+            src += " (2 ha site inside it)"
+        e["geom"] = geom
+        notes.append(f"'{name}' → {src}")
     fvars = {e["var"] for e in f_edits}
     ltypes = {e["type"] for e in l_edits}
 
@@ -489,13 +502,123 @@ def _ask(client, model, text):
     return edits
 
 
+_NUM = r"(\d+(?:\.\d+)?)"
+_UNSUPPORTED = {"earthquake": r"earthquake|bhukamp|bhookamp", "tsunami": r"tsunami", "volcano": r"volcan|jwalamukhi",
+                "cloud seeding": r"cloud\s*seed", "landslide prediction": r"landslide|bhusk"}
+
+
+def _city_box():
+    from shapely.geometry import box, mapping
+
+    from twin.config import BBOX
+    return mapping(box(*BBOX["blr"]))
+
+
+def parse_rules(text: str) -> list[dict]:
+    """Offline fallback for parse_text: regex rules for the common Hinglish / English what-ifs.
+
+    Covers lakes, drains, concrete, trees, cool roofs, rain amount + duration, temperature, monsoon delay,
+    parali / forest fire, factory, and refuses things the twin does not model. Same edit format as the LLM.
+    """
+    t = " " + text.lower().replace("°", " degree ") + " "
+    edits = []
+    for what, pat in _UNSUPPORTED.items():
+        if re.search(pat, t):
+            edits.append({"target": "unsupported", "what": what})
+    # lake: "<name> jheel/lake/kere bhar do / hatao / remove / fill", factory over a lake handled below
+    lake = re.search(r"([a-z][a-z .'-]{2,40}?)\s+(?:jheel|lake|kere|talab|talaab)\b", t)
+    factory = re.search(r"factory|fact?ory|udyog", t)
+    if lake and re.search(r"bhar|hata|remove|fill|khatam|pak+a|ghar|build|bana", t) and not factory:
+        name = re.sub(r"^(?:the|agar|if|saari|saare)\s+", "", lake.group(1).strip())
+        edits.append({"type": "remove_lake", "name": name.title(), "replace_with": "built"})
+    if factory:
+        place = lake.group(1).strip().title() + (" Lake" if lake else "") if lake else None
+        e = {"type": "build", "kind": "factory"}
+        if place:
+            e["where"] = {"type": "lake", "name": place.replace(" Lake", "")}
+        edits.append(e)
+    # drains: "naala/naale/drain 30% patla/narrow" or "chauda/widen"
+    d = re.search(r"(?:naal[aei]|nala|naale|drains?|rajakaluve)[^%]{0,30}?" + _NUM + r"\s*%", t) or \
+        re.search(_NUM + r"\s*%[^.]{0,30}?(?:naal[aei]|nala|drains?|rajakaluve)", t)
+    if d:
+        kind = "widen_drain" if re.search(r"chaud|widen|bada|wide", t) else "narrow_drain"
+        edits.append({"type": kind, "pct": float(d.group(1)), "geom": _city_box()})
+    c = re.search(_NUM + r"\s*%\s*(?:extra\s+|zyada\s+|more\s+)?(?:concrete|imperv|built|pakka|cement)", t)
+    if c:
+        edits.append({"type": "add_impervious", "pct": float(c.group(1))})
+    if re.search(r"\bped\b|\btrees?\b|hariyali|greenery|plantation|forest\s+lagao", t) and \
+            re.search(r"lagao|laga|plant|badhao|add|increase", t):
+        e = {"type": "plant_trees", "ndvi_add": 0.3}
+        w = re.search(r"([a-z][a-z .-]{2,30}?)\s+(?:mein|me|in)\b", t)
+        if w and w.group(1).strip() not in {"is area", "area", "is", "yahan", "city", "shehar"}:
+            e["where"] = {"type": "ward", "name": w.group(1).strip().title()}
+        edits.append(e)
+    if re.search(r"cool\s*roof|safed\s*chhat|white\s*roof", t):
+        edits.append({"type": "cool_roof", "albedo_add": 0.3})
+    # rain: "<n> mm" with optional "<n> din/days" or "<n> ghante/hours"
+    r = re.search(_NUM + r"\s*mm", t)
+    if r:
+        e = {"target": "forcing", "var": "rain", "op": "set", "value": float(r.group(1))}
+        days = re.search(_NUM + r"\s*(?:din|days?)\b", t)
+        hours = re.search(_NUM + r"\s*(?:ghante|ghanta|hours?|hrs?|h)\b", t)
+        if days:
+            e["when"] = {"days": float(days.group(1))}
+            if re.search(r"(?:per\s*day|roz|daily|/\s*day|mm/day|prati\s*din)", t):
+                e["unit"] = "mm/day"
+        elif hours:
+            e["when"] = {"hours": float(hours.group(1))}
+        edits.append(e)
+    temp = re.search(r"(?:temperature|temp|garmi|tapmaan|tapman)[^0-9+-]{0,20}([+-]?" + _NUM[1:-1] + r")\s*(?:degree|deg|c\b)", t) or \
+        re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:degree|deg)\s*(?:c\b)?[^.]{0,20}(?:garmi|temperature|temp)", t)
+    if temp:
+        v = float(temp.group(1))
+        if re.search(r"ghata|kam\b|decrease|cool|thand", t) and v > 0:
+            v = -v
+        edits.append({"target": "forcing", "var": "tmax", "op": "add", "value": v})
+    m = re.search(r"monsoon[^0-9]{0,20}" + _NUM + r"\s*(din|days?|hafte|weeks?)", t)
+    if m:
+        k = float(m.group(1)) * (7 if m.group(2).startswith(("hafte", "week")) else 1)
+        early = re.search(r"jaldi|early|pehle", t)
+        edits.append({"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": -k if early else k})
+    f = re.search(_NUM + r"\s*(?:hectare|ha)\b", t)
+    if re.search(r"parali|stubble|crop\s*fire|crop\s*burn", t):
+        e = {"type": "burn", "fuel": "rice_straw", "where": {"type": "state", "name": "Punjab"}}
+        if f:
+            e["area_ha"] = float(f.group(1))
+        half = re.search(_NUM + r"\s*%\s*(?:kam|less|reduce|ghata)", t)
+        edits.append({"type": "scale_fires", "factor": 1 - float(half.group(1)) / 100} if half else e)
+    elif re.search(r"jungle|forest|van\b", t) and re.search(r"aag|fire|jal|burn", t):
+        e = {"type": "burn", "fuel": "forest", "where": {"type": "state", "name": "Uttarakhand"}}
+        if f:
+            e["area_ha"] = float(f.group(1))
+        edits.append(e)
+    return edits
+
+
 def parse_text(text) -> list[dict]:
     """Natural language -> edits via Claude (structured output), then validate.
 
     Routing: simple sentence -> Haiku (low effort); complex sentence, or Haiku result that is empty /
-    unparseable / rejected for a reason other than "ask the user" -> Opus. parse_text.last_model says which ran.
+    unparseable / rejected for a reason other than "ask the user" -> Opus. Without a working API key or network,
+    the offline regex rules (parse_rules) are used. parse_text.last_model says which ran.
     Returns valid edits plus rejected ones marked {"rejected": reason, ...} so the UI can show them and ask.
     """
+    edits = None
+    try:
+        edits, model = _parse_llm(text)
+    except Exception as err:  # no key, invalid key, network down: the demo must keep working
+        model = f"rules (offline; {type(err).__name__})"
+    if edits is None:
+        edits = parse_rules(text)
+        model = model if model.startswith("rules") else "rules (offline)"
+        if not edits:
+            raise RuntimeError("Ye sentence samajh nahi aaya; sliders/map use karo")
+    parse_text.last_model = model
+    ok, rejected = validate(edits)
+    return ok + [{**e, "rejected": reason} for e, reason in rejected]
+
+
+def _parse_llm(text):
     import anthropic
 
     from twin.config import env
@@ -509,11 +632,7 @@ def parse_text(text) -> list[dict]:
         if not edits or misread:
             model = MODEL_COMPLEX
             edits = _ask(client, model, text)
-    parse_text.last_model = model
-    if edits is None:
-        raise RuntimeError("LLM parse failed (refusal ya adhoora jawab); sliders/map use karo")
-    ok, rejected = validate(edits)
-    return ok + [{**e, "rejected": reason} for e, reason in rejected]
+    return edits, model
 
 
 parse_text.last_model = None

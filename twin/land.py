@@ -275,15 +275,24 @@ def _boundaries():
     return _BOUNDARIES
 
 
-def resolve_place(name: str, layers: "Layers | None" = None):
+def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = None):
     """Place name -> (shapely geometry, source text) or (None, None).
 
     Order: exact ward/boundary name -> city lakes / assets / drains (substring) -> region bbox aliases.
     Area edits (build, plant trees, burn) want the ward polygon, not a hospital that shares its name.
+    kind="lake": look in the city lakes first (exact "<name> lake", else the largest lake whose name contains it).
     """
     q = str(name).strip().lower()
     if not q:
         return None, None
+    if kind == "lake" and layers is not None and len(layers.lakes):
+        names = layers.lakes["name"].astype(str).str.lower()
+        hit = layers.lakes[names.isin([q, f"{q} lake", f"{q} kere"])]
+        if hit.empty:
+            hit = layers.lakes[names.str.contains(q, regex=False)]
+            hit = hit.loc[[hit.to_crs(32643).area.idxmax()]] if len(hit) else hit
+        if len(hit):
+            return hit.geometry.union_all(), f"jheel '{hit['name'].iloc[0]}'"
     b = _boundaries()
     if len(b):
         cols = [c for c in b.columns if c != "geometry" and not pd.api.types.is_numeric_dtype(b[c])]
