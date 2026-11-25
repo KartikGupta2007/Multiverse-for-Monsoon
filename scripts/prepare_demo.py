@@ -66,12 +66,15 @@ def main():
 
     def do_hazards():
         o = hazards.hazard_outlook(date)
-        save("live_hazards", {f"{k}_d{x['lead']}": x[k].values.astype("float32")
-                              for x in o for k in ("heavy_rain", "very_heavy_rain", "heatwave")},
-             {"issued": date, "days": [{"lead": x["lead"], "valid": x["valid"],
-                                        "cells_heavy_rain_chance_ge_30pct": int((x["heavy_rain"] >= 0.3).sum()),
-                                        "cells_heatwave_chance_ge_30pct": int((x["heatwave"] >= 0.3).sum())}
-                                       for x in o]})
+        keys = ("heavy_rain", "very_heavy_rain", "heatwave", "heavy_rain_alarm", "heatwave_alarm")
+        save("live_hazards", {f"{k}_d{x['lead']}": x[k].values.astype("float32") for x in o for k in keys if k in x},
+             {"issued": date, "rules": o[0].get("rules"),
+              "days": [{"lead": x["lead"], "valid": x["valid"],
+                        "cells_heavy_rain_chance_ge_30pct": int((x["heavy_rain"] >= 0.3).sum()),
+                        "cells_heatwave_chance_ge_30pct": int((x["heatwave"] >= 0.3).sum()),
+                        "cells_heavy_rain_alarm": int((x["heavy_rain_alarm"] > 0).sum()) if "heavy_rain_alarm" in x else None,
+                        "cells_heatwave_alarm": int((x["heatwave_alarm"] > 0).sum()) if "heatwave_alarm" in x else None}
+                       for x in o]})
 
     def do_kharif():
         k = hazards.kharif_stress(date, crop="rice")
