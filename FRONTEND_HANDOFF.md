@@ -1,5 +1,21 @@
 # Frontend handoff — new backend pieces to show in the app
 
+**Latest changes (after the audit):**
+- Model: `models/unet.pt` is now the base-32 UNet (chosen on validation); the base-16 one is `models/unet_b16.pt`.
+- `outputs/metrics.csv` has two more rain baselines (`zero_rain`, `median_climatology`) and columns
+  `skill_vs_zero_rain`, `skill_vs_median_climatology`. Show rain skill against the **median climatology** (fair);
+  the old "vs seasonal average" for rain overstates skill. See VALIDATION.md §1.
+- Hazard alarms: `hazards.hazard_outlook(date)` now also returns `heavy_rain_alarm`, `heatwave_alarm` (0/1 maps) from
+  rules chosen on validation (`outputs/extremes_rules.json`); `outputs/live_hazards.*` stores them + cell counts.
+- Live lake state: `outlook.lake_fill_from_antecedent(date, layers)` (0..1 from the last 10 days of IMD rain);
+  `prepare_demo` passes it to the outlook/nowcast and writes it into `live_outlook.json` / `live_nowcast.json`.
+- Text parser: reads each clause separately; asks back instead of guessing ("naale 20 % patle" → "kaunsa?",
+  forest fire without hectares → "kitne hectare?"). `scenario.run` puts an edit it cannot apply (unknown lake name)
+  into `rejected` with the reason instead of failing.
+- A building across a drain now cuts capacity only under its footprint (`layers.drain_cuts`), not along the drain.
+- `oi_gridded(..., floor=0.0)` keeps analysed rain non-negative — pass it in the assimilation panel.
+- `load_state` raises if IMD has more than 2 unpublished days (refresh with `scripts/prepare_demo.py`).
+
 Backend is in `twin/` (interfaces in `CONTRACT.md`), validated numbers in `VALIDATION.md`. Everything below is
 ready to call; nothing here needs UI-side computation beyond plotting.
 
