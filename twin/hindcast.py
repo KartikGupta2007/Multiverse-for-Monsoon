@@ -1,6 +1,8 @@
 """Hindcast scoring: does the twin catch what really happened?"""
 from __future__ import annotations
 
+import math
+
 import geopandas as gpd
 import numpy as np
 import pandas as pd
@@ -21,7 +23,7 @@ def flood_skill(depth: np.ndarray, layers, observed: gpd.GeoDataFrame, radius_m:
     hits = []
     for g in observed.to_crs("EPSG:4326").geometry:
         c, r = inv * (g.centroid.x, g.centroid.y)
-        r, c = int(r), int(c)
+        r, c = math.floor(r), math.floor(c)
         inside = 0 <= r < near.shape[0] and 0 <= c < near.shape[1]
         hits.append(bool(inside and near[r, c]))
     n_hit = int(np.sum(hits))

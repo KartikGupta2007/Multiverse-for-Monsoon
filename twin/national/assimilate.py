@@ -28,7 +28,7 @@ def oi_points(xb: xr.DataArray, obs_lon, obs_lat, obs_val, sigma_b, sigma_o, L_k
     return xb.copy(data=xb.values + (b_go @ w).reshape(glat.shape))  # NaN background stays NaN
 
 
-def oi_gridded(xb: xr.DataArray, y: xr.DataArray, sigma_b, sigma_o, L_cells) -> xr.DataArray:
+def oi_gridded(xb: xr.DataArray, y: xr.DataArray, sigma_b, sigma_o, L_cells, floor=None) -> xr.DataArray:
     """Simplified OI for gridded obs: per-cell gain K = sb^2/(sb^2+so^2), increment spread by a Gaussian.
 
     NaN-aware normalized convolution; scaled by local obs coverage so that the increment decays away
@@ -44,4 +44,5 @@ def oi_gridded(xb: xr.DataArray, y: xr.DataArray, sigma_b, sigma_o, L_cells) -> 
     peak = gaussian_filter(delta, L_cells).max()  # kernel weight of a single obs at its own cell
     with np.errstate(invalid="ignore", divide="ignore"):
         inc = np.where(den > 0, num / den, 0.0) * np.minimum(den / peak, 1.0)
-    return xb.copy(data=xb.values + inc)
+    out = xb.values + inc
+    return xb.copy(data=out if floor is None else np.maximum(out, floor))  # floor=0 for rain

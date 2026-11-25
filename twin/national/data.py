@@ -126,6 +126,10 @@ def load_state(date: str, days: int = 7) -> xr.Dataset:
             if int((ds[v].isel(time=i).notnull() & land).sum()) == 0 and sum(f.startswith(v + " ") for f in filled) < 2:
                 ds[v][i] = ds[v][i - 1]  # carry the last published day forward
                 filled.append(f"{v} {str(ds['time'].values[i])[:10]}")
+    still = [f"{v} {str(t)[:10]}" for v in VARS for t in ds["time"].values
+             if int((ds[v].sel(time=t).notnull() & land).sum()) == 0]
+    if still:  # more than 2 unpublished days: refuse instead of feeding blank days to the model
+        raise ValueError(f"IMD data missing for {still}; refresh with scripts/download_recent.py")
     ds.attrs["filled"] = filled
     return ds
 

@@ -100,8 +100,9 @@ def test_rate_source_continuous():
 def test_aqi_breakpoints():
     c = np.array([0, 30, 31, 60, 90, 120, 250, 380, 1000, 45, np.nan])
     a = smoke.aqi_pm25(c)
-    np.testing.assert_allclose(a[:9], [0, 50, 51, 100, 200, 300, 400, 500, 500])
-    assert a[9] == pytest.approx(51 + 49 / 29 * 14)  # 45 in 31-60 band -> 74.66
+    np.testing.assert_allclose(a[:9], [0, 50, 50 + 50 / 30, 100, 200, 300, 400, 500, 500])
+    assert a[9] == pytest.approx(75.0)  # 45 is half way through the 30-60 band -> AQI 75
+    assert np.all(np.diff(smoke.aqi_pm25(np.linspace(0, 400, 801))) >= 0)  # never jumps down
     assert np.isnan(a[10])
 
 

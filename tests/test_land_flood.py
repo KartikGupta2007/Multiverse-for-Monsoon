@@ -96,8 +96,14 @@ def test_build_detects_what_is_underneath(layers):
     assert L.sources and L.sources[0]["pm25_kg_h"] == 8
     across_drain = box(*lonlat(25, CH - 1), *lonlat(23, CH + 1))
     L, notes = land.apply_edits(layers, [{"type": "build", "kind": "residential", "geom": across_drain}])
-    assert L.drains["width_m"].iloc[0] == pytest.approx(0.5)
+    assert L.drains["width_m"].iloc[0] == pytest.approx(1.0)  # the drain line keeps its width...
+    assert L.drain_cuts and L.drain_cuts[0]["id"] == 1        # ...only the stretch under the footprint is cut
     assert any("Naale ke upar" in n for n in notes)
+    hydro = flood.prepare(layers, cache=False)
+    cap0, cap1 = flood.unit_capacity(layers, hydro), flood.unit_capacity(L, hydro)
+    under = np.unique(hydro.unit[land._mask(layers, across_drain) & (hydro.unit >= 0)])
+    assert np.all(cap1[under] <= cap0[under]) and np.all(cap1[np.setdiff1d(np.arange(hydro.n_units), under)]
+                                                         == cap0[np.setdiff1d(np.arange(hydro.n_units), under)])
 
 
 def test_burn_and_trees_change_cn(layers):

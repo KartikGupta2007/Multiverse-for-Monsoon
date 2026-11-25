@@ -109,6 +109,8 @@ def _check(e):
     has_place = "geom" in e or (e.get("where") or {}).get("name")
     if t in NEEDS_PLACE and not has_place:
         return None, f"{t}: jagah batao — map pe area banao (geom missing)"
+    if t == "burn" and "geom" not in e and "area_ha" not in e:  # a named region is not the burnt area
+        return None, "burn: kitne hectare jale? area_ha batao (ya map pe area banao)"
     if t in NEEDS_ID and not ("id" in e or "name" in e or (t != "remove_lake" and "geom" in e)):
         return None, f"{t}: kaunsa? id ya name do"
     e.pop("target", None)
@@ -176,7 +178,7 @@ def apply_forcing(edits, forcing: dict) -> dict:
         lo, hi = {"rain": (0, np.inf), "rh": (0, 100), "blh": (10, np.inf), "lake_fill": (0, 1)}.get(var, (-np.inf, np.inf))
         val = np.clip(_op(np.asarray(out.get(key, 0.0), float), op, v), lo, hi)
         out[key] = float(val) if np.ndim(val) == 0 else val
-        if season is not None and var in season and not (var == "rain" and op == "set"):  # rain set = event total
+        if season is not None and var in season and not (var == "rain" and op in ("set", "add")):  # rain set/add = event total; only "mul" rescales the season
             arr = np.asarray(season[var], float)
             season[var] = np.clip(np.broadcast_to(_op(arr, op, v), arr.shape).astype(float), lo, hi)
     return out
@@ -261,8 +263,14 @@ def run(edits, base: dict) -> dict:
     notes += forcing.pop("notes")
     before = base["layers"]
     to_land = [e for e in l_edits if e["type"] != "scale_fires"]
-    after, land_notes = land.apply_edits(before, to_land) if to_land else (before, [])
-    notes += list(land_notes)
+    after = before
+    for e in to_land:  # one bad edit (e.g. a lake name that does not exist) is rejected, not fatal
+        try:
+            after, land_notes = land.apply_edits(after, [e])
+            notes += list(land_notes)
+        except ValueError as err:
+            rejected.append((e, str(err)))
+            l_edits.remove(e)
     if l_edits and not f_edits:
         notes.append(SCALE_NOTE)
 
@@ -504,9 +512,28 @@ def _ask(client, model, text):
     return edits
 
 
-_NUM = r"(\d+(?:\.\d+)?)"
-_UNSUPPORTED = {"earthquake": r"earthquake|bhukamp|bhookamp", "tsunami": r"tsunami", "volcano": r"volcan|jwalamukhi",
-                "cloud seeding": r"cloud\s*seed", "landslide prediction": r"landslide|bhusk"}
+_NUMRX = r"(\d+(?:\.\d+)?)"
+_UNSUPPORTED = {"earthquake": r"\b(?:earthquake|bhukamp|bhookamp)", "tsunami": r"\btsunami", "volcano": r"\b(?:volcan|jwalamukhi)",
+                "cloud seeding": r"\bcloud\s*seed", "landslide prediction": r"\b(?:landslide|bhuskhalan)"}
+_CLAUSE = re.compile(r"\b(?:aur|and|phir|then|plus|also|but|lekin|tatha|saath\s+hi)\b|[,;!?]|\.(?!\d)")
+_STOP = {"agar", "if", "what", "we", "the", "a", "an", "fill", "remove", "do", "karo", "kar", "bhar", "hatao", "hata",
+         "saari", "saare", "sab", "all", "is", "us", "yeh", "ye", "woh", "wo", "pe", "par", "mein", "me", "in", "on",
+         "plant", "trees", "tree", "ped", "lagao", "build", "bana", "banao", "factory", "ek", "nayi", "naya", "new",
+         "pehle", "se", "already", "city", "shehar", "area", "yahan", "lake", "jheel", "kere", "to", "of"}
+_LAKE = r"(?:jheel\w*|lakes?|kere|talab\w*|talaab\w*)"
+_DRAIN = r"(?:naal[aeiy]\w*|nala|nale|drains?|rajakaluve\w*|swd)"
+
+
+def _name(words: str) -> str | None:
+    """Clean a captured place name: drop verbs/fillers, keep at most 3 words."""
+    w = [x for x in re.findall(r"[a-z][a-z.'-]*", words) if x not in _STOP]
+    return " ".join(w[-3:]).title() if w else None
+
+
+def _place(c: str) -> str | None:
+    m = re.search(r"((?:[a-z][a-z.'-]*\s+){0,2}[a-z][a-z.'-]*)\s+(?:mein|me|main)\b", c) or \
+        re.search(r"\b(?:in|at|near)\s+((?:[a-z][a-z.'-]*\s*){1,3})", c)
+    return _name(m.group(1)) if m else None
 
 
 def _city_box():
@@ -516,86 +543,102 @@ def _city_box():
     return mapping(box(*BBOX["blr"]))
 
 
-def parse_rules(text: str) -> list[dict]:
-    """Offline fallback for parse_text: regex rules for the common Hinglish / English what-ifs.
-
-    Covers lakes, drains, concrete, trees, cool roofs, rain amount + duration, temperature, monsoon delay,
-    parali / forest fire, factory, and refuses things the twin does not model. Same edit format as the LLM.
-    """
-    t = " " + text.lower().replace("°", " degree ") + " "
-    edits = []
-    for what, pat in _UNSUPPORTED.items():
-        if re.search(pat, t):
-            edits.append({"target": "unsupported", "what": what})
-    # lake: "<name> jheel/lake/kere bhar do / hatao / remove / fill", factory over a lake handled below
-    lake = re.search(r"([a-z][a-z .'-]{2,40}?)\s+(?:jheel|lake|kere|talab|talaab)\b", t)
-    factory = re.search(r"factory|fact?ory|udyog", t)
-    if lake and re.search(r"bhar|hata|remove|fill|khatam|pak+a|ghar|build|bana", t) and not factory:
-        name = re.sub(r"^(?:the|agar|if|saari|saare)\s+", "", lake.group(1).strip())
-        edits.append({"type": "remove_lake", "name": name.title(), "replace_with": "built"})
-    if factory:
-        place = lake.group(1).strip().title() + (" Lake" if lake else "") if lake else None
+def _clause_edits(c: str) -> list[dict]:
+    out = []
+    num = lambda pat: re.search(pat, c)  # noqa: E731
+    lake = re.search(r"((?:[a-z][a-z.'-]*\s+){0,3})" + _LAKE + r"\b", c)
+    lake_full = re.search(_LAKE + r"[^.]{0,25}?\b(?:pehle\s+se\s+bhar\w*|bhar[ie]\b|already\s+full|full\b|overflow\w*)", c)
+    factory = re.search(r"\b(?:factory|factories|udyog|plant\s+lagao)\b", c)
+    if lake_full:
+        out.append({"target": "forcing", "var": "lake_fill", "op": "set", "value": 1.0})
+    elif factory:
         e = {"type": "build", "kind": "factory"}
-        if place:
-            e["where"] = {"type": "lake", "name": place.replace(" Lake", "")}
-        edits.append(e)
-    # drains: "naala/naale/drain 30% patla/narrow" or "chauda/widen"
-    d = re.search(r"(?:naal[aei]|nala|naale|drains?|rajakaluve)[^%]{0,30}?" + _NUM + r"\s*%", t) or \
-        re.search(_NUM + r"\s*%[^.]{0,30}?(?:naal[aei]|nala|drains?|rajakaluve)", t)
-    if d:
-        kind = "widen_drain" if re.search(r"chaud|widen|bada|wide", t) else "narrow_drain"
-        edits.append({"type": kind, "pct": float(d.group(1)), "geom": _city_box()})
-    c = re.search(_NUM + r"\s*%\s*(?:extra\s+|zyada\s+|more\s+)?(?:concrete|imperv|built|pakka|cement)", t)
-    if c:
-        edits.append({"type": "add_impervious", "pct": float(c.group(1))})
-    if re.search(r"\bped\b|\btrees?\b|hariyali|greenery|plantation|forest\s+lagao", t) and \
-            re.search(r"lagao|laga|plant|badhao|add|increase", t):
+        if lake and _name(lake.group(1)):
+            e["where"] = {"type": "lake", "name": _name(lake.group(1))}
+        elif _place(c):
+            e["where"] = {"type": "ward", "name": _place(c)}
+        out.append(e)
+    elif lake and re.search(r"\b(?:bhar\s*do|bharo|bhar\s*ke|bhar\s*diya|fill\w*|hata\w*|remove\w*|khatam|encroach\w*|"
+                            r"ghar\s+bana\w*|build\w*|pakka|concrete)\b", c):
+        name = _name(lake.group(1)) or _name(c[lake.end():lake.end() + 30])
+        if name:
+            out.append({"type": "remove_lake", "name": name, "replace_with": "built"})
+    d = re.search(_DRAIN, c)
+    pct = num(_NUMRX + r"\s*(?:%|percent|pratishat)")
+    if d and pct:
+        kind = "widen_drain" if re.search(r"\b(?:chaud\w*|widen\w*|wider)\b", c) else "narrow_drain"
+        e = {"type": kind, "pct": float(pct.group(1))}
+        named = _name(c[:d.start()])
+        if re.search(r"\b(?:saare|saari|sab|all|every|sabhi|poore|citywide|city\s*wide)\b", c):
+            e["geom"] = _city_box()
+        elif named:
+            e["name"] = named
+        out.append(e)  # no name, no "all": validate() asks which drain
+    conc = num(_NUMRX + r"\s*%\s*(?:extra\s+|zyada\s+|more\s+)?(?:concrete|imperv\w*|built|pakka|cement)\b")
+    if conc and not d:
+        out.append({"type": "add_impervious", "pct": float(conc.group(1))})
+    if re.search(r"\b(?:ped|trees?|hariyali|greenery|plantation)\b", c) and \
+            re.search(r"\b(?:lagao|laga\s*do|lagaye|plant\w*|badhao|add)\b", c):
         e = {"type": "plant_trees", "ndvi_add": 0.3}
-        w = re.search(r"([a-z][a-z .-]{2,30}?)\s+(?:mein|me|in)\b", t)
-        if w and w.group(1).strip() not in {"is area", "area", "is", "yahan", "city", "shehar"}:
-            e["where"] = {"type": "ward", "name": w.group(1).strip().title()}
-        edits.append(e)
-    if re.search(r"(?:jheel\w*|lakes?|talab\w*|kere)\s+(?:pehle\s+se\s+|already\s+)?(?:bhar[ie]\b|full|overflow)", t):
-        edits.append({"target": "forcing", "var": "lake_fill", "op": "set", "value": 1.0})
-    if re.search(r"cool\s*roof|safed\s*chhat|white\s*roof", t):
-        edits.append({"type": "cool_roof", "albedo_add": 0.3})
-    # rain: "<n> mm" with optional "<n> din/days" or "<n> ghante/hours"
-    r = re.search(_NUM + r"\s*mm", t)
-    if r:
+        if _place(c):
+            e["where"] = {"type": "ward", "name": _place(c)}
+        out.append(e)
+    if re.search(r"\b(?:cool\s*roofs?|safed\s*chhat\w*|white\s*roofs?)\b", c):
+        out.append({"type": "cool_roof", "albedo_add": 0.3})
+    r = num(_NUMRX + r"\s*mm\b")
+    if r and not re.search(r"\bmonsoon\b", c):
         e = {"target": "forcing", "var": "rain", "op": "set", "value": float(r.group(1))}
-        days = re.search(_NUM + r"\s*(?:din|days?)\b", t)
-        hours = re.search(_NUM + r"\s*(?:ghante|ghanta|hours?|hrs?|h)\b", t)
+        days = num(_NUMRX + r"\s*(?:din|days?)\b")
+        hours = num(_NUMRX + r"\s*(?:ghante|ghanta|hours?|hrs?|h)\b")
         if days:
             e["when"] = {"days": float(days.group(1))}
-            if re.search(r"(?:per\s*day|roz|daily|/\s*day|mm/day|prati\s*din)", t):
+            if re.search(r"(?:per\s*day|\broz\b|daily|/\s*day|mm/day|prati\s*din)", c):
                 e["unit"] = "mm/day"
         elif hours:
             e["when"] = {"hours": float(hours.group(1))}
-        edits.append(e)
-    temp = re.search(r"(?:temperature|temp|garmi|tapmaan|tapman)[^0-9+-]{0,20}([+-]?" + _NUM[1:-1] + r")\s*(?:degree|deg|c\b)", t) or \
-        re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:degree|deg)\s*(?:c\b)?[^.]{0,20}(?:garmi|temperature|temp)", t)
-    if temp:
-        v = float(temp.group(1))
-        if re.search(r"ghata|kam\b|decrease|cool|thand", t) and v > 0:
+        out.append(e)
+    t = re.search(r"\b(?:temperature|temp|garmi|tapmaan|tapman)\b", c)
+    deg = num(r"([+-]?\d+(?:\.\d+)?)\s*(?:degree|deg|°|c\b)")
+    if t and deg:
+        v = float(deg.group(1))
+        if v > 0 and re.search(r"\b(?:ghata\w*|kam|decrease\w*|reduce\w*|lower\w*|thanda)\b", c):
             v = -v
-        edits.append({"target": "forcing", "var": "tmax", "op": "add", "value": v})
-    m = re.search(r"monsoon[^0-9]{0,20}" + _NUM + r"\s*(din|days?|hafte|weeks?)", t)
+        out.append({"target": "forcing", "var": "tmax", "op": "add", "value": v})
+    m = re.search(r"\bmonsoon\b", c) and num(_NUMRX + r"\s*(din|days?|hafte|haft[ae]|weeks?)\b")
     if m:
-        k = float(m.group(1)) * (7 if m.group(2).startswith(("hafte", "week")) else 1)
-        early = re.search(r"jaldi|early|pehle", t)
-        edits.append({"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": -k if early else k})
-    f = re.search(_NUM + r"\s*(?:hectare|ha)\b", t)
-    if re.search(r"parali|stubble|crop\s*fire|crop\s*burn", t):
-        e = {"type": "burn", "fuel": "rice_straw", "where": {"type": "state", "name": "Punjab"}}
-        if f:
-            e["area_ha"] = float(f.group(1))
-        half = re.search(_NUM + r"\s*%\s*(?:kam|less|reduce|ghata)", t)
-        edits.append({"type": "scale_fires", "factor": 1 - float(half.group(1)) / 100} if half else e)
-    elif re.search(r"jungle|forest|van\b", t) and re.search(r"aag|fire|jal|burn", t):
-        e = {"type": "burn", "fuel": "forest", "where": {"type": "state", "name": "Uttarakhand"}}
-        if f:
-            e["area_ha"] = float(f.group(1))
-        edits.append(e)
+        k = float(m.group(1)) * (7 if m.group(2).startswith(("haft", "week")) else 1)
+        early = re.search(r"\b(?:jaldi|early)\b|pehle\s+aa", c)
+        out.append({"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": -k if early else k})
+    ha = num(_NUMRX + r"\s*(?:hectare|hectares|ha)\b")
+    if re.search(r"\b(?:parali|stubble|crop\s*(?:fire|burn\w*))\b", c):
+        chg = num(_NUMRX + r"\s*%\s*(kam|less|reduce\w*|ghata\w*|zyada|more|increase\w*|badha\w*)")
+        if chg:
+            sign = -1 if re.match(r"kam|less|reduce|ghata", chg.group(2)) else 1
+            out.append({"type": "scale_fires", "factor": max(0.0, 1 + sign * float(chg.group(1)) / 100)})
+        else:
+            e = {"type": "burn", "fuel": "rice_straw", "where": {"type": "state", "name": _place(c) or "Punjab"}}
+            if ha:
+                e["area_ha"] = float(ha.group(1))
+            out.append(e)  # without hectares validate() asks for the area
+    elif re.search(r"\b(?:jungle|forest|van)\b", c) and re.search(r"\b(?:aag|fire|jal\w*|burn\w*)\b", c):
+        e = {"type": "burn", "fuel": "forest", "where": {"type": "state", "name": _place(c) or "Uttarakhand"}}
+        if ha:
+            e["area_ha"] = float(ha.group(1))
+        out.append(e)
+    return out
+
+
+def parse_rules(text: str) -> list[dict]:
+    """Offline fallback for parse_text: regex rules for the common Hinglish / English what-ifs.
+
+    The sentence is split into clauses (aur / and / then / commas) and each clause is read on its own, so a word in
+    one clause ("kam", "pehle", "10 din") never changes another. Same edit format as the LLM.
+    """
+    t = " " + text.lower().replace("°", " degree ") + " "
+    edits = [{"target": "unsupported", "what": what} for what, pat in _UNSUPPORTED.items() if re.search(pat, t)]
+    for c in _CLAUSE.split(t):
+        if c and c.strip():
+            edits += _clause_edits(" " + c.strip() + " ")
     return edits
 
 
