@@ -1,0 +1,410 @@
+"""City land layers (Bengaluru pilot) and decision edits.
+
+Every decision (build, remove lake, narrow drain, plant trees, burn, cool roofs) is an edit on
+these layers; impact engines (flood, heat, vegetation, smoke) then re-run on the edited copy.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import dataclass, field
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import rasterio
+from affine import Affine
+from rasterio import features
+from rasterio.enums import Resampling
+from rasterio.warp import reproject
+from shapely.geometry import shape
+from shapely.geometry.base import BaseGeometry
+
+from twin import config
+
+# ESA WorldCover codes
+TREE, SHRUB, GRASS, CROP, BUILT, BARE, SNOW, WATER, WETLAND, MANGROVE, MOSS = 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100
+
+# rough: SCS curve numbers for pervious cover, hydrologic soil group C (Bengaluru red soils ~B/C).
+# Calibrate against the Sept 2022 hindcast.
+CN_PERVIOUS = {TREE: 70, SHRUB: 72, GRASS: 74, CROP: 85, BUILT: 74, BARE: 88, SNOW: 85,
+               WATER: 100, WETLAND: 85, MANGROVE: 80, MOSS: 74}
+CN_IMPERV = 98
+BURN_CN_ADD = 18  # rough: burned soil sheds more water (forest 70 -> ~88)
+
+# rough: class defaults used only where no measured layer exists (layers.meta says which)
+CLASS_DEFAULTS = {  # imperv, ndvi, albedo
+    TREE: (0.0, 0.75, 0.13), SHRUB: (0.0, 0.5, 0.17), GRASS: (0.0, 0.45, 0.20), CROP: (0.0, 0.55, 0.20),
+    BUILT: (0.85, 0.12, 0.15), BARE: (0.0, 0.10, 0.25), SNOW: (0.0, 0.0, 0.6), WATER: (0.0, -0.1, 0.06),
+    WETLAND: (0.0, 0.5, 0.12), MANGROVE: (0.0, 0.7, 0.12), MOSS: (0.0, 0.3, 0.2),
+}
+BUILD_KIND = {  # imperv, ndvi, albedo
+    "residential": (0.90, 0.10, 0.15),
+    "factory": (0.95, 0.05, 0.12),
+    "road": (1.00, 0.00, 0.08),
+}
+# rough: drain section when OSM has no width tag: width m, depth m, velocity m/s
+DRAIN_DEFAULT = {"river": (15, 3.0, 1.5), "canal": (8, 2.5, 1.5), "drain": (6, 2.0, 1.5),
+                 "stream": (4, 1.5, 1.2), "ditch": (2, 1.0, 1.0)}
+LAKE_STORAGE_DEPTH_M = 1.5  # rough: free storage above normal water level
+ENCROACH_DRAIN_FRAC = 0.5   # rough: a building across a drain blocks half its width
+
+ASSET_RULES = [  # (column, values, asset type)
+    ("tunnel", {"yes", "building_passage", "culvert"}, "underpass"),
+    ("amenity", {"hospital", "clinic"}, "hospital"),
+    ("amenity", {"school", "college", "university"}, "school"),
+    ("power", {"substation"}, "substation"),
+    ("landuse", {"industrial"}, "industrial"),
+]
+
+
+@dataclass
+class Layers:
+    dem: np.ndarray
+    lulc: np.ndarray
+    imperv: np.ndarray
+    ndvi: np.ndarray
+    albedo: np.ndarray
+    burned: np.ndarray
+    lake_id: np.ndarray
+    transform: Affine
+    cell_area_m2: float
+    lakes: gpd.GeoDataFrame
+    drains: gpd.GeoDataFrame
+    assets: gpd.GeoDataFrame
+    sources: list = field(default_factory=list)
+    meta: dict = field(default_factory=dict)
+
+    @property
+    def shape(self):
+        return self.dem.shape
+
+    def cn(self) -> np.ndarray:
+        lut = np.full(256, 80.0)
+        for k, v in CN_PERVIOUS.items():
+            lut[k] = v
+        cn_p = lut[self.lulc]
+        cn_p = np.where(self.burned, np.minimum(cn_p + BURN_CN_ADD, 95), cn_p)
+        cn = self.imperv * CN_IMPERV + (1 - self.imperv) * cn_p
+        return np.where(self.lake_id > 0, 100.0, cn)
+
+    def lake_storage_depth(self) -> np.ndarray:
+        """Free storage depth (m) per cell; 0 outside lakes."""
+        lut = np.zeros(int(self.lake_id.max()) + 1)
+        for lid, d in zip(self.lakes["id"], self.lakes["storage_depth_m"]):
+            if lid < len(lut):
+                lut[int(lid)] = d
+        return lut[self.lake_id]
+
+
+def drain_capacity(drains: gpd.GeoDataFrame) -> pd.Series:
+    """Bankfull capacity m³/s = width × depth × velocity, indexed by drain id."""
+    return pd.Series((drains["width_m"] * drains["depth_m"] * drains["velocity_ms"]).values, index=drains["id"].values)
+
+
+def cell_area_m2(transform: Affine, lat_center: float) -> float:
+    # shortcut: one area for the whole city (lat varies < 0.6° over Bengaluru); use per-row areas for big regions
+    return abs(transform.a) * 111_320 * np.cos(np.radians(lat_center)) * abs(transform.e) * 110_574
+
+
+# ---------------------------------------------------------------- build from raw data
+
+def _read_dem(city):
+    for sub, name in [("cartodem", f"dem_cartodem_{city}.tif"), ("glo30", f"dem_glo30_{city}.tif")]:
+        p = config.RAW / "dem" / sub / name
+        if p.exists():
+            with rasterio.open(p) as src:
+                return src.read(1).astype("float32"), src.transform, src.crs, sub
+    config.need(config.RAW / "dem" / "glo30" / f"dem_glo30_{city}.tif", "Run scripts/download_dem.py (DATA_SOURCES.md §3).")
+
+
+def _to_grid(path, dst_shape, dst_transform, dst_crs, resampling, src_band=None):
+    with rasterio.open(path) as src:
+        data = src.read(1) if src_band is None else src_band(src.read(1))
+        out = np.zeros(dst_shape, dtype="float32")
+        reproject(data.astype("float32"), out, src_transform=src.transform, src_crs=src.crs,
+                  dst_transform=dst_transform, dst_crs=dst_crs, resampling=resampling)
+    return out
+
+
+def _drain_kind(row) -> str:
+    kind = str(row.get("waterway") or "drain")
+    return kind if kind in DRAIN_DEFAULT else "drain"
+
+
+def _parse_width(v):
+    try:
+        return float(str(v).replace("m", "").strip())
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def _assets_from_osm(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    rows = []
+    for _, r in gdf.iterrows():
+        for col, values, typ in ASSET_RULES:
+            if col in gdf.columns and str(r.get(col)) in values:
+                rows.append({"name": r.get("name") if isinstance(r.get("name"), str) else typ.title(),
+                             "type": typ, "geometry": r.geometry})
+                break
+    return gpd.GeoDataFrame(rows, columns=["name", "type", "geometry"], geometry="geometry", crs="EPSG:4326")
+
+
+def build_city(city: str = "blr"):
+    """Raw DEM + LULC + OSM (+ OpenCity lakes if present) -> PROCESSED/<city>_layers/."""
+    dem, transform, crs, dem_src = _read_dem(city)
+    shp = dem.shape
+    lulc_path = config.need(config.RAW / "lulc" / "worldcover" / f"lulc_worldcover_{city}_2021.tif",
+                            "Run scripts/download_worldcover.py (DATA_SOURCES.md §3).")
+    lulc = _to_grid(lulc_path, shp, transform, crs, Resampling.mode).astype("uint8")
+    imperv = _to_grid(lulc_path, shp, transform, crs, Resampling.average,
+                      src_band=lambda a: (a == BUILT).astype("float32"))
+    imperv = np.clip(imperv * 0.95, 0, 1)  # rough: built 10 m pixel ≈ 95% sealed
+
+    defaults = np.zeros((256, 3), dtype="float32")
+    for k, v in CLASS_DEFAULTS.items():
+        defaults[k] = v
+    ndvi, albedo = defaults[lulc, 1].copy(), defaults[lulc, 2].copy()
+    meta = {"dem_source": dem_src, "lulc_source": "worldcover_2021", "ndvi_source": "class_default",
+            "albedo_source": "class_default"}
+
+    osm = config.need(config.RAW / "osm" / f"osm_{city}.gpkg", "Run scripts/download_osm.py (DATA_SOURCES.md §3).")
+    lakes = gpd.read_file(osm, layer="lakes").to_crs("EPSG:4326")
+    lakes = lakes[lakes.geometry.type.isin(["Polygon", "MultiPolygon"])].reset_index(drop=True)
+    lakes = gpd.GeoDataFrame({"id": np.arange(1, len(lakes) + 1),
+                              "name": lakes.get("name", pd.Series([None] * len(lakes))).fillna("Unnamed lake").values,
+                              "storage_depth_m": LAKE_STORAGE_DEPTH_M},
+                             geometry=lakes.geometry.values, crs="EPSG:4326")
+    lake_id = features.rasterize(((g, i) for g, i in zip(lakes.geometry, lakes["id"])), out_shape=shp,
+                                 transform=transform, fill=0, dtype="int32") if len(lakes) else np.zeros(shp, "int32")
+
+    ww = gpd.read_file(osm, layer="waterways").to_crs("EPSG:4326")
+    ww = ww[ww.geometry.type.isin(["LineString", "MultiLineString"])].reset_index(drop=True)
+    kinds = [_drain_kind(r) for _, r in ww.iterrows()]
+    widths = [_parse_width(r.get("width")) for _, r in ww.iterrows()]
+    drains = gpd.GeoDataFrame({
+        "id": np.arange(1, len(ww) + 1),
+        "name": ww.get("name", pd.Series([None] * len(ww))).fillna("").values,
+        "kind": kinds,
+        "width_m": [w if np.isfinite(w) else DRAIN_DEFAULT[k][0] for w, k in zip(widths, kinds)],
+        "depth_m": [DRAIN_DEFAULT[k][1] for k in kinds],
+        "velocity_ms": [DRAIN_DEFAULT[k][2] for k in kinds],
+        "width_source": ["osm" if np.isfinite(w) else "default" for w in widths],
+    }, geometry=ww.geometry.values, crs="EPSG:4326")
+
+    assets = _assets_from_osm(gpd.read_file(osm, layer="assets").to_crs("EPSG:4326"))
+
+    lat_c = transform.f + transform.e * shp[0] / 2
+    out = config.PROCESSED / f"{city}_layers"
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / "arrays.npz", dem=dem, lulc=lulc, imperv=imperv.astype("float32"),
+                        ndvi=ndvi, albedo=albedo, lake_id=lake_id)
+    (out / "meta.json").write_text(json.dumps({"transform": list(transform)[:6],
+                                               "cell_area_m2": cell_area_m2(transform, lat_c), **meta}))
+    for name, gdf in [("lakes", lakes), ("drains", drains), ("assets", assets)]:
+        gdf.to_file(out / "vectors.gpkg", layer=name, driver="GPKG")
+    return out
+
+
+def load_city(city: str = "blr") -> Layers:
+    d = config.need(config.PROCESSED / f"{city}_layers",
+                    f"Run: .venv/bin/python -c \"from twin.land import build_city; build_city('{city}')\"")
+    a = np.load(d / "arrays.npz")
+    meta = json.loads((d / "meta.json").read_text())
+    gp = d / "vectors.gpkg"
+    return Layers(dem=a["dem"], lulc=a["lulc"], imperv=a["imperv"], ndvi=a["ndvi"], albedo=a["albedo"],
+                  burned=np.zeros(a["dem"].shape, bool), lake_id=a["lake_id"],
+                  transform=Affine(*meta.pop("transform")), cell_area_m2=meta.pop("cell_area_m2"),
+                  lakes=gpd.read_file(gp, layer="lakes"), drains=gpd.read_file(gp, layer="drains"),
+                  assets=gpd.read_file(gp, layer="assets"), meta=meta)
+
+
+# ---------------------------------------------------------------- place names -> geometry
+
+REGION_ALIASES = {  # shortcut: region bbox when no official boundary file matches the name
+    "blr": ("bengaluru", "bangalore", "blr"),
+    "punjab_delhi": ("punjab", "haryana", "delhi", "ncr"),
+    "uttarakhand": ("uttarakhand", "nainital", "dehradun", "haldwani"),
+    "india": ("india", "bharat"),
+}
+_BOUNDARIES = None
+
+
+def _boundaries():
+    """All polygons from data/raw/boundaries (any gpkg/geojson/shp), with their string columns. Cached."""
+    global _BOUNDARIES
+    if _BOUNDARIES is None:
+        frames = []
+        for p in sorted((config.RAW / "boundaries").glob("*")):
+            if p.suffix.lower() in {".gpkg", ".geojson", ".json", ".shp"}:
+                try:
+                    frames.append(gpd.read_file(p).to_crs("EPSG:4326"))
+                except Exception:  # unreadable file: skip, other sources still resolve
+                    continue
+        _BOUNDARIES = pd.concat(frames, ignore_index=True) if frames else gpd.GeoDataFrame(geometry=[])
+    return _BOUNDARIES
+
+
+def resolve_place(name: str, layers: "Layers | None" = None):
+    """Place name -> (shapely geometry, source text) or (None, None).
+
+    Order: city lakes / assets / drains -> official boundary files -> region bbox aliases.
+    """
+    q = str(name).strip().lower()
+    if not q:
+        return None, None
+    if layers is not None:
+        for gdf, what, buf in [(layers.lakes, "jheel", 0), (layers.assets, "asset", 0.001), (layers.drains, "naala", 0.0002)]:
+            if len(gdf) and "name" in gdf:
+                hit = gdf[gdf["name"].astype(str).str.lower().str.contains(q, regex=False)]
+                if len(hit):
+                    return hit.geometry.buffer(buf).union_all() if buf else hit.geometry.union_all(), f"{what} '{hit['name'].iloc[0]}'"
+    b = _boundaries()
+    if len(b):
+        cols = [c for c in b.columns if c != "geometry" and b[c].dtype == object]
+        for c in cols:
+            hit = b[b[c].astype(str).str.lower() == q]
+            if len(hit):
+                return hit.geometry.union_all(), f"boundary '{hit[c].iloc[0]}'"
+    for key, names in REGION_ALIASES.items():
+        if any(n in q for n in names):
+            from shapely.geometry import box
+            return box(*config.BBOX[key]), f"region bbox '{key}' (rough — official boundary file se behtar hoga)"
+    return None, None
+
+
+# ---------------------------------------------------------------- edits
+
+def _geom(g) -> BaseGeometry:
+    return g if isinstance(g, BaseGeometry) else shape(g)
+
+
+def _mask(layers: Layers, geom) -> np.ndarray:
+    if geom is None:
+        return np.ones(layers.shape, bool)
+    return features.geometry_mask([_geom(geom)], out_shape=layers.shape, transform=layers.transform,
+                                  invert=True, all_touched=True)
+
+
+def _ha(layers, m):
+    return m.sum() * layers.cell_area_m2 / 1e4
+
+
+def _find(gdf, edit, what):
+    if "id" in edit and edit["id"] is not None:
+        sel = gdf[gdf["id"] == edit["id"]]
+    elif edit.get("name"):
+        sel = gdf[gdf["name"].astype(str).str.contains(str(edit["name"]), case=False, regex=False)]
+    elif edit.get("geom") is not None:
+        sel = gdf[gdf.intersects(_geom(edit["geom"]))]
+    else:
+        raise ValueError(f"{what}: id, name ya geom chahiye")
+    if sel.empty:
+        raise ValueError(f"{what} nahi mila: {edit.get('id') or edit.get('name') or 'polygon'}")
+    return sel.index
+
+
+def _set_cover(L: Layers, m, lulc, imperv, ndvi, albedo):
+    L.lulc[m], L.imperv[m], L.ndvi[m], L.albedo[m], L.burned[m] = lulc, imperv, ndvi, albedo, False
+
+
+def _scale_drains(L: Layers, idx, factor) -> list[str]:
+    notes = []
+    cap0 = drain_capacity(L.drains.loc[idx])
+    w0 = L.drains.loc[idx, "width_m"].copy()
+    L.drains.loc[idx, "width_m"] = w0 * factor
+    for i, (did, c0) in zip(idx, cap0.items()):
+        name = L.drains.loc[i, "name"] or f"Naala #{did}"
+        notes.append(f"{name}: width {w0[i]:.1f} → {w0[i] * factor:.1f} m, "
+                     f"capacity {c0:.0f} → {c0 * factor:.0f} m³/s")
+    return notes
+
+
+def _build(L: Layers, e) -> list[str]:
+    kind = e.get("kind", "residential")
+    m = _mask(L, e["geom"])
+    notes = [f"{kind.title()} construction: {_ha(L, m):.1f} ha"]
+    for lid in np.unique(L.lake_id[m]):
+        if lid == 0:
+            continue
+        covered = m & (L.lake_id == lid)
+        row = L.lakes[L.lakes["id"] == lid].iloc[0]
+        lost = covered.sum() * L.cell_area_m2 * row["storage_depth_m"]
+        L.lake_id[covered] = 0
+        notes.append(f"Jheel '{row['name']}' ke upar: {_ha(L, covered):.1f} ha bhara, storage −{lost:,.0f} m³ "
+                     f"(ye paani ab aas-paas phailega)")
+    hit = L.drains[L.drains.intersects(_geom(e["geom"]))].index
+    if len(hit):
+        notes.append("Naale ke upar construction — width aadhi:")
+        notes += _scale_drains(L, hit, 1 - ENCROACH_DRAIN_FRAC)
+    veg = m & (L.ndvi > 0.4)
+    if veg.any():
+        notes.append(f"Hariyali hategi: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}")
+    if len(notes) == 1:
+        notes.append("Khuli zameen: sirf apna runoff aur garmi badhegi")
+    _set_cover(L, m, BUILT, *BUILD_KIND[kind])
+    if kind == "factory":
+        c = _geom(e["geom"]).centroid
+        L.sources.append({"lon": c.x, "lat": c.y, "pm25_kg_h": float(e.get("pm25_kg_h", 5.0)), "start_h": 0,
+                          "duration_h": 10**6, "label": "factory"})
+        notes.append(f"Factory emission source: {e.get('pm25_kg_h', 5.0)} kg PM2.5/ghanta (smoke engine mein)")
+    return notes
+
+
+def _remove_lake(L: Layers, e) -> list[str]:
+    notes = []
+    for i in _find(L.lakes, e, "Jheel"):
+        row = L.lakes.loc[i]
+        m = L.lake_id == row["id"]
+        lost = m.sum() * L.cell_area_m2 * row["storage_depth_m"]
+        L.lake_id[m] = 0
+        _set_cover(L, m, BUILT, *BUILD_KIND["residential"])
+        notes.append(f"Jheel '{row['name']}' hatayi ({_ha(L, m):.1f} ha): storage −{lost:,.0f} m³, "
+                     f"zameen ab concrete (CN ~98)")
+    return notes
+
+
+def _plant_trees(L: Layers, e) -> list[str]:
+    m = _mask(L, e.get("geom"))
+    add = float(e.get("ndvi_add", 0.3))
+    open_land = m & (L.lulc != BUILT) & (L.lake_id == 0)
+    L.lulc[open_land] = TREE
+    L.ndvi[m] = np.clip(L.ndvi[m] + add, -1, 0.9)
+    return [f"Ped lagaye: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (khuli zameen {_ha(L, open_land):.1f} ha → jungle, CN ~70)"]
+
+
+def _burn(L: Layers, e) -> list[str]:
+    m = _mask(L, e["geom"])
+    L.burned[m] = True
+    L.ndvi[m] = np.minimum(L.ndvi[m], 0.1)
+    return [f"Aag: {_ha(L, m):.1f} ha jala — NDVI ~0.1, CN +{BURN_CN_ADD} (monsoon mein zyada runoff)"]
+
+
+def apply_edits(layers: Layers, edits: list[dict]) -> tuple[Layers, list[str]]:
+    """Return an edited deep copy + Hinglish notes. Never mutates the input."""
+    L = copy.deepcopy(layers)
+    notes: list[str] = []
+    for e in edits:
+        t = e["type"]
+        if t == "add_impervious":
+            m = _mask(L, e.get("geom"))
+            L.imperv[m] = L.imperv[m] + e["pct"] / 100 * (1 - L.imperv[m])
+            notes.append(f"Concrete badha: {e['pct']}% of remaining open ground ({_ha(L, m):.0f} ha area)")
+        elif t == "build":
+            notes += _build(L, e)
+        elif t == "remove_lake":
+            notes += _remove_lake(L, e)
+        elif t in ("narrow_drain", "widen_drain"):
+            sign = -1 if t == "narrow_drain" else 1
+            notes += _scale_drains(L, _find(L.drains, e, "Naala"), 1 + sign * e["pct"] / 100)
+        elif t == "plant_trees":
+            notes += _plant_trees(L, e)
+        elif t == "burn":
+            notes += _burn(L, e)
+        elif t == "cool_roof":
+            m = _mask(L, e.get("geom")) & (L.lulc == BUILT)
+            L.albedo[m] = np.clip(L.albedo[m] + e["albedo_add"], 0, 0.9)
+            notes.append(f"Cool roofs: {_ha(L, m):.0f} ha, albedo +{e['albedo_add']:.2f}")
+        else:
+            raise ValueError(f"Unknown land edit type: {t}")
+    return L, notes

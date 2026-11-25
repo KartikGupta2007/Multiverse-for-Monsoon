@@ -16,6 +16,22 @@
 | Deliverables | **Live demo + PPT + video + GitHub repo + deployed link** |
 | LLM (text-box what-if) | **Anthropic API key** lenge (Claude Max mein API credits nahi) |
 
+### Run (code)
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+cp .env.example .env                      # fill keys (DATA_SOURCES.md §0)
+.venv/bin/python scripts/download_all_noauth.py      # DEM, WorldCover, OSM, IMD
+#   OSM slow/blocked? -> curl Geofabrik pbf, then: .venv/bin/python scripts/osm_from_pbf.py
+.venv/bin/python -c "from twin.land import build_city; build_city('blr')"
+.venv/bin/python -c "from twin.national.data import build_cube; build_cube()"
+.venv/bin/python -m twin.national.train --epochs 10 --device mps
+.venv/bin/python -m twin.national.evaluate
+.venv/bin/python scripts/run_hindcast_smoke.py       # needs FIRMS + ERA5 + OpenAQ
+.venv/bin/streamlit run app/app.py
+.venv/bin/pytest -q
+```
+Code map: `twin/` (engines, see CONTRACT.md) · `scripts/` (downloads, hindcasts) · `app/` (dashboard) · `tests/`.
+
 **Implications:**
 - MOSDAC approval mein din lag sakte hain → 45 ghante mein shayad na aaye. **Fallback:** IMERG (rain), MODIS (LST/AOD). INSAT data aaya to plug-in karo; pitch mein ISRO data ka plan dikhao.
 - Scope bahut bada hai (5 engines + LLM + 5 deliverables) → **Priority order** strictly follow karo; feature freeze ke baad sirf bug fix.
@@ -441,6 +457,7 @@ UI               ┌────────────────────
 2. Naala capacity = chaudai × gehrai × speed; usse zyada = extra paani.
 3. Extra paani pehle jheelein bharega, phir phailega.
 4. HAND (Height Above Nearest Drainage): level h dhundho jahan Σ max(h − HAND, 0) × cell area = extra volume; depth = max(h − HAND, 0). `pysheds` mein `compute_hand`.
+4b. **Routing (cascade):** ~1 km units upstream → downstream jude hain. Har unit: apna runoff + upar se aaya paani → jheel bharo → naale ki capacity tak aage bhejo → floodplain pe max 2 m tak rukta hai → baaki aage behta hai. (Bengaluru ki jheel-chain jaisa.) Real DEM pe: prepare ~20 s (cached), ek run ~0.3 s, 30-run ensemble ~10 s.
 5. Depth > 0.3 m = **hotspot**.
 
 **5. Smoke engine** — FIRMS points (ya user ki lagayi aag) → emission → particles hawa ke saath → ÷ (area × BLH) → PM2.5 → AQI. Check: CPCB + INSAT AOD.

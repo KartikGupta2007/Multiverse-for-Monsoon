@@ -70,9 +70,9 @@ Saara data `data/` mein. `data/` bhi **commit nahi hoga** (bada hai) — `.gitig
 data/
   raw/                      # jaisa download hua, waisa hi — haath se edit nahi
     imd/
-      rain_0.25/            # IMD daily rain 0.25°, 1990–2024
-      tmax_1.0/             # IMD daily tmax 1°, 1990–2024
-      tmin_1.0/             # IMD daily tmin 1°, 1990–2024
+      rain/                 # IMD daily rain 0.25°, 1990–2024 (imdlib yearwise: <year>.grd)
+      tmax/                 # IMD daily tmax 1°, 1990–2024 (imdlib yearwise: <year>.GRD)
+      tmin/                 # IMD daily tmin 1°, 1990–2024 (imdlib yearwise: <year>.GRD)
     imerg/
       daily/                # GPM_3IMERGDF, India, 2000–2024
       halfhourly/           # GPM_3IMERGHHL, event dates + last 30 days
