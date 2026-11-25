@@ -51,6 +51,26 @@ def observed_points():
     return pd.concat(frames, ignore_index=True)
 
 
+# Lakes were brim-full before the storm: "torrential rains from August 30 to September 4 were five times the normal
+# rainfall, leading to 162 lakes filling up in full capacity" (BBMP chief commissioner, Indian Express live blog,
+# 6 Sept 2022, https://indianexpress.com/article/cities/bangalore/bengaluru-karnataka-news-live-updates-rains-waterlogging-traffic-jams-floods-covid-19-weather-cm-bommai-8131512/).
+# Set from that report, not tuned on the scores; the empty-lake run is kept for comparison.
+LAKE_FILL_SOURCE = ("BBMP: Aug 30 - Sep 4 rain 5x normal, 162 lakes full (Indian Express, 6 Sept 2022); "
+                    "The Hindu 6 Sept 2022: Bellandur and Varthur lakes overflowing")
+NEWS = "blr_2022_09_affected.csv"  # places reported flooded on 4-6 Sept 2022, one source URL each (flood_events/)
+LOCALITY_TAGS = ("place=suburb", "place=quarter", "place=village", "place=town")
+
+
+def news_points():
+    """Reported-flooded places; 'locality' rows (a whole suburb) are scored with a wider radius than named spots."""
+    p = config.RAW / "flood_events" / NEWS
+    if not p.exists():
+        return None
+    d = pd.read_csv(p)
+    level = np.where(d["geocode_method"].str.contains("|".join(LOCALITY_TAGS)), "locality", "spot")
+    return gpd.GeoDataFrame(d.assign(level=level), geometry=gpd.points_from_xy(d["lon"], d["lat"]), crs="EPSG:4326")
+
+
 def chance_level(flooded, L, radius_m):
     """Share of BBMP ward area within radius_m of a flooded cell."""
     wards = gpd.read_file(config.RAW / "opencity" / land.WARDS_KML).to_crs("EPSG:4326")
@@ -61,16 +81,18 @@ def chance_level(flooded, L, radius_m):
     return float(near[bbmp].mean()), bbmp
 
 
-def main(days, duration_h, radius_m, n):
+def main(days, duration_h, radius_m, n, lake_fill=1.0, _compare=True):
     L = land.load_city("blr")
     H = flood.prepare(L)
     rain, cells = imd_rain_on_city(days, L)
     print(f"IMD rain {days}: city grid min/mean/max {np.nanmin(rain):.0f}/{np.nanmean(rain):.0f}/{np.nanmax(rain):.0f} mm")
     print("IMD 0.25° cells over Bengaluru (mm):\n", np.round(cells.values, 0))
-    prob, mean_depth = risk.ensemble(flood.run, n=n, layers=L, hydro=H, rain_mm=rain, duration_h=duration_h)
+    prob, mean_depth = risk.ensemble(flood.run, n=n, layers=L, hydro=H, rain_mm=rain, duration_h=duration_h,
+                                     lake_fill=lake_fill)
     obs = observed_points()
     flooded = mean_depth > flood.HOTSPOT_DEPTH_M
-    out = {"days": days, "duration_h": duration_h, "radius_m": radius_m, "ensemble_n": n,
+    out = {"days": days, "duration_h": duration_h, "radius_m": radius_m, "ensemble_n": n, "lake_fill": lake_fill,
+           "lake_fill_source": LAKE_FILL_SOURCE if lake_fill > 0 else "lakes assumed empty",
            "imd_rain_city_mean_mm": float(np.nanmean(rain)), "imd_rain_city_max_mm": float(np.nanmax(rain))}
     chance, bbmp = chance_level(flooded, L, radius_m)
     out["chance_level"] = chance
@@ -81,7 +103,25 @@ def main(days, duration_h, radius_m, n):
         out[kind] = {"n": s["n_observed"], "hit": s["n_hit"], "pod": s["pod"]}
         print(f"  {kind:17s} POD {s['pod']:.2f} ({s['n_hit']}/{s['n_observed']})")
     print(f"  chance level (BBMP area within {radius_m} m of modelled flooding): {chance:.2f}")
+    news = news_points()
+    if news is not None:
+        out["news_sept2022"], rows = {}, []
+        for level, r in [("spot", 300.0), ("locality", 1000.0)]:
+            sub = news[news["level"] == level].reset_index(drop=True)
+            s = hindcast.flood_skill(mean_depth, L, sub, radius_m=r)
+            ch, _ = chance_level(flooded, L, r)
+            out["news_sept2022"][level] = {"n": s["n_observed"], "hit": s["n_hit"], "pod": s["pod"], "chance": ch,
+                                           "radius_m": r}
+            rows += [{"locality": a, "lat": la, "lon": lo, "level": level, "hit": h, "source_url": u}
+                     for a, la, lo, h, u in zip(sub["locality"], sub["lat"], sub["lon"], s["hit"], sub["source_url"])]
+            print(f"  news {level:8s} (r={r:.0f} m) POD {s['pod']:.2f} ({s['n_hit']}/{s['n_observed']}) vs chance {ch:.2f}")
+        out["news_points"] = rows
     print(f"  flooded inside BBMP: {out['flooded_ha_bbmp']:.0f} ha")
+    if not _compare:
+        return out
+    print("--- same storm if the lakes had been empty (lake_fill=0):")
+    dry = main(days, duration_h, radius_m, n, lake_fill=0.0, _compare=False)
+    out["if_lakes_empty"] = {k: dry[k] for k in ("all", "news_sept2022", "flooded_ha_bbmp", "chance_level") if k in dry}
     config.OUTPUTS.mkdir(parents=True, exist_ok=True)
     (config.OUTPUTS / "hindcast_blr_flood_2022.json").write_text(json.dumps(out, indent=2))
     np.savez_compressed(config.OUTPUTS / "hindcast_blr_flood_2022.npz", prob=prob.astype("float32"),
@@ -95,5 +135,6 @@ if __name__ == "__main__":
     ap.add_argument("--duration", type=float, default=5.0)  # measured: IMERG half-hourly puts 80% of the 4–5 Sept 2022 rain in 5 h
     ap.add_argument("--radius", type=float, default=250.0)
     ap.add_argument("--n", type=int, default=30)
+    ap.add_argument("--lake-fill", type=float, default=1.0, help="0 empty .. 1 full lakes before the storm")
     a = ap.parse_args()
-    main(a.days, a.duration, a.radius, a.n)
+    main(a.days, a.duration, a.radius, a.n, a.lake_fill)
