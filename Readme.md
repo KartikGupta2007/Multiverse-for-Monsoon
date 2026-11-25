@@ -2,6 +2,24 @@
 
 > Ye file humari poori discussion ka saar hai: problem statement, ISRO BAH 2026 ki research, concepts, aur final architecture.
 > Status: **architecture stage** (abhi task division nahi kiya hai).
+> Data aur accounts ki poori list: [DATA_SOURCES.md](DATA_SOURCES.md)
+
+### Decisions taken (team)
+| Sawaal | Decision |
+|---|---|
+| Pre-hackathon code/data | **Allowed** — code + data abhi se shuru |
+| City pilot | **Bengaluru** |
+| MVP engines | **Sab:** Flood + Decision Lab, Smoke, Heat, **Vegetation**, Text-box what-if (LLM), **Built-up types** (building, factory, road — kahan bana: jheel/naala/khula) |
+| Accounts | Abhi koi nahi — [DATA_SOURCES.md](DATA_SOURCES.md) se banane hain |
+| Time | **Submission tak total 45 ghante** (prep + build dono isi mein) |
+| Team skills | ML/PyTorch, GIS, Frontend/UI, Data engineering — sab covered |
+| Deliverables | **Live demo + PPT + video + GitHub repo + deployed link** |
+| LLM (text-box what-if) | **Anthropic API key** lenge (Claude Max mein API credits nahi) |
+
+**Implications:**
+- MOSDAC approval mein din lag sakte hain → 45 ghante mein shayad na aaye. **Fallback:** IMERG (rain), MODIS (LST/AOD). INSAT data aaya to plug-in karo; pitch mein ISRO data ka plan dikhao.
+- Scope bahut bada hai (5 engines + LLM + 5 deliverables) → **Priority order** strictly follow karo; feature freeze ke baad sirf bug fix.
+- Live demo venue pe internet pe depend na kare → saare demo scenarios **pre-computed + cached**, LLM fail ho to sliders/map.
 
 ---
 
@@ -378,12 +396,12 @@ DECISION         ┌───────▼────────────
                  │   concrete badhao, parali/jungle jalao           │
                  └───────┬──────────────────────────────────────────┘
                          │
-IMPACT           ┌───────▼──────┐  ┌──────────────┐  ┌─────────────┐
-ENGINES          │ Flood engine │  │ Smoke engine │  │ Heat engine │
-                 │ CN + HAND    │  │ particles +  │  │ land use -> │
-                 │              │  │ wind + BLH   │  │ LST change  │
-                 └───────┬──────┘  └──────┬───────┘  └──────┬──────┘
-                         └────────────────┼─────────────────┘
+IMPACT           ┌───────▼──────┐ ┌──────────────┐ ┌─────────────┐ ┌──────────────┐
+ENGINES          │ Flood        │ │ Smoke        │ │ Heat        │ │ Vegetation   │
+                 │ CN + HAND    │ │ particles +  │ │ land use -> │ │ NDVI, crop   │
+                 │              │ │ wind + BLH   │ │ LST change  │ │ stress, fuel │
+                 └───────┬──────┘ └──────┬───────┘ └──────┬──────┘ └──────┬───────┘
+                         └───────────────┴────────┬───────┴───────────────┘
                                           │
 RISK             ┌────────────────────────▼─────────────────────────┐
                  │ Ensemble (30 runs) -> probability -> ranking     │
@@ -429,7 +447,37 @@ UI               ┌────────────────────
 
 **6. Heat engine** — har land type ka typical LST satellite se seekho; land use badla to LST fark map pe.
 
-**7. Cascade** — ek edit ("jungle jala") teeno engines mein: dhuan → AQI, ped gaye → garmi, CN badha → monsoon flood risk.
+**6b. Vegetation engine**
+- **Kya karta hai:** hariyali (NDVI), fasal ki paani ki kami (crop water stress), ped/park ka cooling asar, aur jungle kitna sookha hai (fire fuel).
+- **Input:** baarish, temperature, soil moisture (SMAP), NDVI history (MODIS/VEDAS), land use.
+- **Output:**
+  - NDVI change map (ped lagaye → badha, jungle kata/jala → gira, phir dheere recovery).
+  - Fasal stress + yield loss: `loss = Ky × (1 − ETa/ETm)` (soybean Ky ≈ 0.85 → ETa/ETm 0.6 pe ~34% loss).
+  - Fuel dryness → fire danger index (smoke engine ko feed).
+- **Doosre engines se link:** NDVI ↑ → heat engine (LST ↓) + flood (CN ↓, kam runoff) · burned → NDVI ↓ → CN ↑ · sookha jungle → fire risk ↑.
+- **What-ifs:** "is polygon mein 10,000 ped/park", "jungle kaato", "monsoon 2 hafte late → fasal", "heatwave during grain-filling".
+
+**6c. Built-up types (kya bana, aur kahan bana)**
+
+Har construction ek jaisa nahi. **Type** aur **jagah** dono matter karte hain:
+
+| Type | CN | Heat | Extra asar |
+|---|---|---|---|
+| Ghar/building (residential) | ~92–98 | LST ↑ | — |
+| **Factory** | ~98 | LST ↑ + factory ki apni garmi (anthropogenic heat) | **Emission source** → smoke engine (PM2.5 per ghanta, user/category se) |
+| Road / parking | ~98 | LST ↑ (dark surface) | — |
+| Solar farm / open | CN thoda ↑ | — | — |
+
+| Kahan bana | Extra asar |
+|---|---|
+| **Jheel/talaab ke upar** | Storage khatam (jaise 2 ha × 1.5 m = 30,000 m³), naalon ki chain toot, LST +10–15 °C patch pe |
+| **Naale/nadi ke upar ya kinare** | Naala width ↓ → capacity ↓, upstream level ↑ |
+| **Jungle/hariyali ke upar** | NDVI ↓, LST ↑, CN ↑ |
+| **Khuli/oonchi zameen** | Sirf apna runoff + garmi — sabse kam nuksan |
+
+System **khud detect karega** ki polygon kis cheez ke upar hai (layers se) aur sahi asar lagayega. Isse "factory jheel pe banao vs khuli zameen pe" jaisa comparison seedha mil jaata hai.
+
+**7. Cascade** — ek edit ("jungle jala") saare engines mein: dhuan → AQI, ped gaye → garmi + NDVI ↓, CN badha → monsoon flood risk.
 
 **8. Ensemble aur risk**
 - Input perturb (baarish ±20%, timing ±, hawa direction ±), 30 runs → probability.
@@ -450,6 +498,84 @@ UI               ┌────────────────────
 | Aag | Punjab mein X ha parali | Smoke |
 | Aag | Parali 50% kam | Smoke (sudhaar) |
 | Aag | Uttarakhand 5,000 ha jungle | Smoke + Heat + Flood (monsoon) |
+
+Upar ki list sirf examples hai. What-if **open-ended** hai — neeche dekho.
+
+### What-if: koi bhi condition (open-ended)
+
+User fixed sliders tak limited nahi hai. **Koi bhi condition** 4 sawaalon mein tootti hai:
+
+| Sawaal | Example |
+|---|---|
+| **Kya** (kaunsa variable/layer) | baarish, temperature, hawa, humidity, BLH, land use, NDVI, albedo, naala, jheel, aag |
+| **Kahan** | poora India, state, district, city, ward, map pe banaya polygon, point, ek jheel/naala |
+| **Kab** | aaj se 3 din, monsoon onset, specific dates, kitne ghante |
+| **Kitna** (operation) | set (= 150 mm), add (+2 °C), multiply (×1.5), shift (monsoon 14 din late), remove/replace (jheel → concrete) |
+
+Har condition ek **structured edit** ban jaati hai. Do target:
+- **forcing** (mausam input): `rain, tmax, tmin, humidity, wind_speed, wind_dir, blh, monsoon_onset`
+- **land** (zameen layers): `lulc, impervious_pct, ndvi, albedo, drain_width, lake_storage, burned, fire_emission`
+
+```json
+{
+  "edits": [
+    {"target": "forcing", "var": "rain", "op": "set", "value": 150, "unit": "mm/day",
+     "where": {"type": "district", "name": "Bengaluru Urban"},
+     "when": {"start": "D+0", "days": 3}},
+    {"target": "land", "layer": "lulc", "op": "replace", "value": "built",
+     "where": {"type": "lake", "name": "Bellandur"}}
+  ]
+}
+```
+
+**Input ke 3 tareeke:**
+1. **Sliders** — common cheezon ke liye (neeche minimum list).
+2. **Map pe draw** — polygon banao → "kya badalna hai" chuno (jheel hatao, concrete, aag, ped lagao).
+3. **Text box (natural language)** — *"Bellandur jheel bhar do aur 3 din 150 mm baarish karo"* → LLM isko upar wale JSON mein badalta hai (schema se validate) → user ko parsed edits dikhte hain confirm ke liye → engines chalte hain. **LLM sirf translate karta hai, calculation nahi.**
+
+**Coverage matrix — kaunsa edit kis engine ko chalata hai:**
+
+| Edit | Flood | Smoke | Heat | Vegetation | Forecast |
+|---|---|---|---|---|---|
+| rain | ✅ | (washout) | (humidity) | ✅ | ✅ |
+| tmax/tmin, humidity | | | ✅ | ✅ | ✅ |
+| wind, blh | | ✅ | | | |
+| monsoon_onset | ✅ | | ✅ | ✅ | ✅ |
+| lulc, impervious_pct | ✅ | | ✅ | ✅ | |
+| build (kind = residential/factory/road) | ✅ | ✅ (factory) | ✅ | ✅ | |
+| ndvi, albedo, plant_trees | ✅ (CN) | | ✅ | ✅ | |
+| drain_width, lake_storage | ✅ | | | | |
+| burned, fire_emission | ✅ (CN) | ✅ | ✅ | ✅ | |
+
+**Honest rules (physically galat jawab nahi dena):**
+- **Scale rule:** chhota edit (ek jheel, ek building, ek naala) → forcing (baarish/temperature field) **nahi badlega**; sirf impact engines chalenge. Twin explain karega: *"Itne chhote badlaav ka baarish pe naapne layak asar nahi hota; asar flood/garmi pe hai."*
+- **Unsupported:** jo variable koi engine model nahi karta (jaise earthquake, cloud seeding) → *"Ye twin ye model nahi karta"* — andaza nahi lagana.
+- **Combine + compare:** kai edits ek saath; Scenario A vs B vs baseline side-by-side.
+
+**Minimum sliders jo zaroor kaam karne chahiye** (VARUNA jaise existing solution ki parity + humare extra):
+
+| Slider | Range (draft) | Impact |
+|---|---|---|
+| Δ Air temperature | −3 se +5 °C | Heat stress, heatwave days |
+| Δ Rainfall | −50% se +200% | Flood, drought, crop stress |
+| Urban greening (NDVI) | 0 se +0.6 | Cooling (LST ↓) |
+| Cool-roof albedo | 0 se +0.6 | Cooling (LST ↓) |
+| Added built-up | 0 se +50% | Runoff ↑, LST ↑ |
+| Baarish duration | 1–72 ghante | Flood |
+| Naala width cut | 0–80% | Flood |
+| Jheel encroachment | on/off per jheel | Flood + Heat |
+| Fire area / parali burning | 0–50,000 ha | Smoke/AQI |
+| Wind direction / BLH | ±90°, 200–2000 m | Smoke/AQI |
+
+Impact layers (output): **heat-stress index, AQI, cooling Δ °C, flood depth/probability, hotspots + actions.**
+
+```python
+# Scenario interface
+scenario.parse(text) -> edits          # LLM -> JSON, schema-validated
+scenario.validate(edits) -> (ok_edits, rejected_with_reason)
+scenario.run(edits, base_state) -> {flood, smoke, heat, risk}
+scenario.compare(run_a, run_b) -> diff maps + table
+```
 
 ### Data sources
 
@@ -481,12 +607,16 @@ land.apply_edits(layers, edits) -> Layers
 # edits = [{"type": "narrow_drain", "id": 12, "pct": 30},
 #          {"type": "remove_lake", "id": 5, "replace_with": "built"},
 #          {"type": "add_impervious", "pct": 20},
-#          {"type": "burn", "geom": polygon}]
+#          {"type": "burn", "geom": polygon},
+#          {"type": "build", "kind": "factory", "geom": polygon, "emission_pm25_kg_h": 5},
+#          {"type": "plant_trees", "geom": polygon, "ndvi_add": 0.3}]
+# "build" ke liye system khud detect karega ki geom jheel/naala/jungle/khuli zameen pe hai
 
 # Engines
 flood.run(rain_series, layers) -> depth[H, W]
-smoke.run(fires, wind, blh, hours=48) -> pm25[T, H, W]
+smoke.run(fires + factory_sources, wind, blh, hours=48) -> pm25[T, H, W]
 heat.run(layers_before, layers_after) -> lst_delta[H, W]
+vegetation.run(weather, layers) -> {ndvi_delta[H, W], crop_stress, yield_loss, fuel_dryness}
 
 # Risk
 risk.ensemble(engine, inputs, n=30) -> (prob[H, W], hotspots)
@@ -498,7 +628,7 @@ Stack: Python, xarray, imdlib, torch, pysheds, rasterio, geopandas, osmnx, strea
 ### Dashboard tabs
 1. **National Twin** — aaj ka mausam, 3-din forecast, accuracy, assimilation pehle/baad.
 2. **City Flood Twin** — Bengaluru flood probability map.
-3. **Decision Lab** — sliders + map edit (naala, jheel, concrete), pehle/baad side-by-side.
+3. **Decision Lab** — sliders + map pe draw + text box (koi bhi condition), parsed edits confirm, pehle/baad aur Scenario A vs B side-by-side.
 4. **Smoke & Fire** — parali → Delhi, jungle aag → Uttarakhand, dhuan animation.
 5. **Risk & Actions** — top 10 khatre + actions.
 6. **Hindcasts** — teen asli events.
@@ -528,11 +658,12 @@ Stack: Python, xarray, imdlib, torch, pysheds, rasterio, geopandas, osmnx, strea
 
 **Time bache to:** Bengaluru baarish 1 km downscale, KSNDMC gauge data, INSAT LST layer, fire danger index.
 
-### Priority (time kam pade to)
+### Priority (team ne sab MVP mein rakha hai — ye order sirf tab jab kuch atke)
 1. National forecast + assimilation (PS base).
-2. Flood engine + Decision Lab (main USP).
-3. Smoke engine.
-4. Heat engine + cascade.
+2. Flood engine + Decision Lab + built-up types (main USP).
+3. Heat + Vegetation engine (VARUNA parity sliders).
+4. Smoke engine + cascade.
+5. Text-box what-if (LLM) — sliders/map hamesha backup.
 
 ### Principles
 - **Synthetic data kabhi nahi** — data na mile to ruko aur batao.
