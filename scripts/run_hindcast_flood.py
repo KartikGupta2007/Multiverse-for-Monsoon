@@ -92,7 +92,7 @@ def main(days, duration_h, radius_m, n):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", nargs="+", default=["2022-09-05"])
-    ap.add_argument("--duration", type=float, default=4.0)  # rough: the 4–5 Sept 2022 burst fell in a few night hours
+    ap.add_argument("--duration", type=float, default=5.0)  # measured: IMERG half-hourly puts 80% of the 4–5 Sept 2022 rain in 5 h
     ap.add_argument("--radius", type=float, default=250.0)
     ap.add_argument("--n", type=int, default=30)
     a = ap.parse_args()

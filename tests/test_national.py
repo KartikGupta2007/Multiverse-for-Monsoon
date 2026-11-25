@@ -149,3 +149,22 @@ def test_train_and_evaluate_pipeline_tiny(tmp_path, monkeypatch):
     assert list(df.columns) == ["var", "lead", "model", "mae", "rmse", "skill_vs_persistence", "skill_vs_climatology"]
     assert len(df) == 3 * 3 * 3 and df["mae"].notna().all()
     assert np.allclose(df.loc[df.model == "persistence", "skill_vs_persistence"], 0)
+
+
+def test_load_imerg_uses_previous_utc_day(tmp_path, monkeypatch):
+    import numpy as np
+    import xarray as xr
+    from twin import config
+    from twin.national import data
+    lat, lon = config.NAT_LAT, config.NAT_LON
+    folder = tmp_path / "imerg" / "daily" / "2022"
+    folder.mkdir(parents=True)
+    for day, val in [("20220904", 69.0), ("20220905", 26.7)]:
+        xr.Dataset({"precipitation": (("time", "lon", "lat"), np.full((1, len(lon), len(lat)), val))},
+                   coords={"time": [0], "lon": lon, "lat": lat}).to_netcdf(
+            folder / f"3B-DAY.MS.MRG.3IMERG.{day}-S000000-E235959.V07B.nc4")
+    monkeypatch.setattr(data, "RAW", tmp_path)
+    monkeypatch.setattr(data, "land_mask", lambda: xr.DataArray(np.ones((len(lat), len(lon)), bool),
+                                                               coords={"lat": lat, "lon": lon}, dims=("lat", "lon")))
+    out = data.load_imerg("2022-09-05")  # IMD day 5 Sept = IMERG UTC day 4 Sept
+    assert out.dims == ("lat", "lon") and float(out.mean()) == 69.0

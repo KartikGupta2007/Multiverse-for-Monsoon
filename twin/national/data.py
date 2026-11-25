@@ -66,5 +66,21 @@ def load_state(date: str, days: int = 7) -> xr.Dataset:
     return ds
 
 
+def load_imerg(date: str) -> xr.DataArray:
+    """NASA IMERG daily rain (mm) on the national 0.25° grid, aligned to the IMD day `date`.
+
+    IMD day D = 24 h ending 08:30 IST on D, which matches the IMERG UTC day D-1 (corr 0.97 vs 0.81 same-date).
+    shortcut: 0.1° -> 0.25° by linear interpolation, not area-mean; fine for assimilation at this scale.
+    """
+    day = (pd.Timestamp(date) - pd.Timedelta(days=1)).strftime("%Y%m%d")
+    files = sorted((RAW / "imerg" / "daily" / day[:4]).glob(f"*3IMERG.{day}-*.nc4"))
+    if not files:
+        need(RAW / "imerg" / "daily" / day[:4] / f"*{day}*.nc4", "IMERG daily (V07 Final) for that day is missing.")
+    da = xr.open_dataset(files[0])["precipitation"].squeeze(drop=True)
+    da = da.transpose("lat", "lon") if "lat" in da.dims else da
+    out = da.interp(lat=NAT_LAT, lon=NAT_LON).where(land_mask())
+    return out.rename("rain").assign_attrs(units="mm/day", source="NASA GPM IMERG V07 Final daily")
+
+
 def land_mask() -> xr.DataArray:
     return load_cube()["rain"].isel(time=slice(0, 366)).notnull().any("time").rename("land")

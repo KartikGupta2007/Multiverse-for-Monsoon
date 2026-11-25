@@ -49,7 +49,8 @@ def observed(city: str) -> pd.Series:
     series = []
     for f in files:
         df = pd.read_csv(f, usecols=[0, 1])
-        t = pd.to_datetime(df.iloc[:, 0]) - pd.Timedelta(hours=5, minutes=30)  # CPCB timestamps are IST
+        # CPCB stamps the start of an IST hour; IST - 5:30 + 30 min = UTC centre of that hour, on the model's grid
+        t = pd.to_datetime(df.iloc[:, 0]) - pd.Timedelta(hours=5)
         series.append(pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values, index=t))
     return pd.concat(series, axis=1).mean(axis=1).dropna()
 
