@@ -4,8 +4,9 @@ Events (IMD definitions, per land cell and day):
   heavy rain   rain >= 64.5 mm/day (IMD "heavy")
   heatwave     IMD plains criteria via twin.heat.heatwave; normal = day-of-year climatology of the TRAINING years
 A model trained on mean error smooths extremes, so the alarm rule is calibrated:
-  heavy rain:  alarm if UNet ensemble-mean rain >= T          (T from a fixed grid)
-  heatwave:    alarm if IMD criteria hold for ensemble-mean Tmax + d   (d from a fixed grid, °C)
+  heavy rain:  alarm if UNet ensemble-mean rain >= T          (T from a fixed grid), alone / OR / AND persistence
+  heatwave:    alarm if IMD criteria hold for ensemble-mean Tmax + d (d grid, °C), alone / OR / AND persistence
+  persistence on its own is also a candidate.
 T and d are chosen by maximum CSI on the validation years (2019-2020) and then scored ONCE on the test years
 (2021-2024), next to persistence. Writes outputs/extremes_skill.csv and outputs/extremes_rules.json.
 Usage: .venv/bin/python scripts/eval_extremes.py [--device cpu]
@@ -49,12 +50,20 @@ def run(cube, years, clim, fc):
         o_rain = np.where(np.isfinite(obs["rain"].values), obs["rain"].values >= HEAVY, np.nan)
         o_hw = np.where(np.isfinite(obs["tmax"].values), heat.heatwave(obs["tmax"].values, normal) >= 1, np.nan)
         r_mean, t_mean = ens["rain"].mean("member").values, ens["tmax"].mean("member").values
+        p_rain = state["rain"].isel(time=-1).values >= HEAVY
+        p_hw = heat.heatwave(state["tmax"].isel(time=-1).values, normal) >= 1
         for T in RAIN_T:
-            add(acc, ("heavy rain", f"UNet mean >= {T} mm"), r_mean >= T, o_rain)
+            u = r_mean >= T
+            add(acc, ("heavy rain", f"UNet mean >= {T} mm"), u, o_rain)
+            add(acc, ("heavy rain", f"UNet mean >= {T} mm OR persistence"), u | p_rain, o_rain)
+            add(acc, ("heavy rain", f"UNet mean >= {T} mm AND persistence"), u & p_rain, o_rain)
         for d in HEAT_D:
-            add(acc, ("heatwave", f"UNet mean Tmax + {d} C"), heat.heatwave(t_mean + d, normal) >= 1, o_hw)
-        add(acc, ("heavy rain", "persistence"), state["rain"].isel(time=-1).values >= HEAVY, o_rain)
-        add(acc, ("heatwave", "persistence"), heat.heatwave(state["tmax"].isel(time=-1).values, normal) >= 1, o_hw)
+            u = heat.heatwave(t_mean + d, normal) >= 1
+            add(acc, ("heatwave", f"UNet mean Tmax + {d} C"), u, o_hw)
+            add(acc, ("heatwave", f"UNet mean Tmax + {d} C OR persistence"), u | p_hw, o_hw)
+            add(acc, ("heatwave", f"UNet mean Tmax + {d} C AND persistence"), u & p_hw, o_hw)
+        add(acc, ("heavy rain", "persistence"), p_rain, o_rain)
+        add(acc, ("heatwave", "persistence"), p_hw, o_hw)
         if k % 200 == 0:
             print(f"  {years}: {k}/{len(issues)}", flush=True)
     return acc
@@ -72,14 +81,15 @@ def table(acc, period):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--model", default="unet.pt")
     a = ap.parse_args()
     cube = load_cube()
     clim = Climatology().fit(cube)  # training years only
-    fc = Forecaster.load(device=a.device)
+    fc = Forecaster.load(config.MODELS / a.model, device=a.device)
     val = table(run(cube, config.VAL_YEARS, clim, fc), "validation")
     chosen = {}
-    for event in ["heavy rain", "heatwave"]:
-        v = val[(val.event == event) & (val.rule != "persistence")]
+    for event in ["heavy rain", "heatwave"]:  # every candidate, persistence included, competes on validation CSI
+        v = val[val.event == event]
         chosen[event] = v.sort_values("CSI", ascending=False).iloc[0]["rule"]
     print("chosen on validation:", chosen, flush=True)
     test = table(run(cube, config.TEST_YEARS, clim, fc), "test")

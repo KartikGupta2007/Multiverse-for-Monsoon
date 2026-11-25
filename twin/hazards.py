@@ -30,13 +30,42 @@ def tmax_normal() -> xr.DataArray:
     return xr.open_dataarray(p)
 
 
+def alarm_rules() -> dict:
+    """Alarm rules chosen on validation years by scripts/eval_extremes.py (outputs/extremes_rules.json), or None."""
+    import json
+    p = config.OUTPUTS / "extremes_rules.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def apply_rule(rule: str, unet_value, persistence_alarm, kind: str):
+    """Evaluate a rule string like 'UNet mean >= 20 mm OR persistence' or 'UNet mean Tmax + 1.0 C' to a bool map."""
+    import re
+
+    from twin import heat
+    if rule == "persistence":
+        return persistence_alarm
+    if kind == "heavy rain":
+        u = unet_value >= float(re.search(r">= ([\d.]+) mm", rule).group(1))
+    else:
+        tmax, normal = unet_value
+        u = heat.heatwave(tmax + float(re.search(r"\+ ([\d.]+) C", rule).group(1)), normal) >= 1
+    if rule.endswith("OR persistence"):
+        return u | persistence_alarm
+    if rule.endswith("AND persistence"):
+        return u & persistence_alarm
+    return u
+
+
 def hazard_outlook(date: str, days: int = 3, forecaster=None) -> list[dict]:
-    """Per lead day: chance maps (share of the 10 members) of heavy rain, very heavy rain and heatwave."""
+    """Per lead day: chance maps (share of the 10 members) of heavy rain, very heavy rain and heatwave, plus
+    yes/no alarms from the validation-chosen rules (heavy_rain_alarm, heatwave_alarm) when those rules exist."""
     from twin import heat
     from twin.national.data import load_state
     from twin.national.forecast import Forecaster
 
-    fc = (forecaster or Forecaster.load()).forecast(load_state(date), days=days, members=10)
+    state = load_state(date)
+    fc = (forecaster or Forecaster.load()).forecast(state, days=days, members=10)
+    rules = alarm_rules()
     normal = tmax_normal()
     land = fc["rain"].isel(member=0, lead=0).notnull()  # ocean / outside India stays NaN, not "0 % chance"
     out = []
@@ -45,7 +74,16 @@ def hazard_outlook(date: str, days: int = 3, forecaster=None) -> list[dict]:
         valid = pd.Timestamp(f["time"].values) if "time" in f.coords else pd.Timestamp(date) + pd.Timedelta(days=i + 1)
         n = normal.sel(doy=min(valid.day_of_year, normal.sizes["doy"])).values
         hw = heat.heatwave(f["tmax"].values, n)
-        out.append({"lead": i + 1, "valid": str(valid.date()),
+        alarms = {}
+        if rules:  # rules were validated for day +1; later days use the same rule (stated in the output)
+            p_rain = state["rain"].isel(time=-1).values >= HEAVY_MM
+            p_hw = heat.heatwave(state["tmax"].isel(time=-1).values, n) >= 1
+            r = apply_rule(rules["heavy rain"], f["rain"].mean("member").values, p_rain, "heavy rain")
+            h = apply_rule(rules["heatwave"], (f["tmax"].mean("member").values, n), p_hw, "heatwave")
+            alarms = {"heavy_rain_alarm": xr.DataArray(r.astype("float32"), coords=land.coords).where(land),
+                      "heatwave_alarm": xr.DataArray(h.astype("float32"), coords=land.coords).where(land),
+                      "rules": rules}
+        out.append({"lead": i + 1, "valid": str(valid.date()), **alarms,
                     "heavy_rain": (f["rain"] >= HEAVY_MM).mean("member").where(land),
                     "very_heavy_rain": (f["rain"] >= VERY_HEAVY_MM).mean("member").where(land),
                     "heatwave": xr.DataArray(np.nanmean(hw >= 1, axis=0),
