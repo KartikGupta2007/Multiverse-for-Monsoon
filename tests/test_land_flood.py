@@ -170,3 +170,14 @@ def test_full_lakes_flood_more_and_exposure(layers, monkeypatch):
     assert e == {"flooded_cells": wet, "people": 2.0 * wet, "buildings": float(wet)}
     layers.population = None
     assert risk.exposure(full, layers)["people"] is None
+
+
+def test_rain_on_city_interpolates_to_grid(layers):
+    import xarray as xr
+    from twin import outlook
+    lat = np.arange(12.0, 14.01, 0.25)
+    lon = np.arange(77.0, 78.01, 0.25)
+    da = xr.DataArray(np.add.outer(np.zeros(len(lat)), lon * 10), coords={"lat": lat, "lon": lon}, dims=("lat", "lon"))
+    r = outlook.rain_on_city(da, layers)
+    assert r.shape == layers.shape
+    np.testing.assert_allclose(r[0, 0], (77.5 + 0.5 / 3600) * 10, rtol=1e-5)  # linear in lon

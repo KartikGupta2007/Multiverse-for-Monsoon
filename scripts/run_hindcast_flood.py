@@ -120,6 +120,19 @@ def main(days, duration_h, radius_m, n, lake_fill=1.0, _compare=True):
     print(f"  flooded inside BBMP: {out['flooded_ha_bbmp']:.0f} ha; exposure {out['exposure']}")
     if not _compare:
         return out
+    print("--- satellite-only nowcast (NASA IMERG rain instead of IMD gauges, same lakes, same parameters):")
+    from twin import outlook
+    sat = outlook.city_flood_nowcast(days[-1], L, H, source="imerg", lake_fill=lake_fill, storm_hours=duration_h, n=n)
+    sfl = sat["mean_depth"] > flood.HOTSPOT_DEPTH_M
+    out["satellite_nowcast"] = {"source": sat["source"], "rain_city_mean_mm": sat["rain_mean_mm"],
+                                "exposure": sat["exposure"], "news_sept2022": {}}
+    for level, r in [("spot", 300.0), ("locality", 1000.0)]:
+        sub = news[news["level"] == level].reset_index(drop=True)
+        s = hindcast.flood_skill(sat["mean_depth"], L, sub, radius_m=r)
+        ch, _ = chance_level(sfl, L, r)
+        out["satellite_nowcast"]["news_sept2022"][level] = {"n": s["n_observed"], "hit": s["n_hit"], "pod": s["pod"],
+                                                            "chance": ch, "radius_m": r}
+        print(f"  news {level:8s} (r={r:.0f} m) POD {s['pod']:.2f} ({s['n_hit']}/{s['n_observed']}) vs chance {ch:.2f}")
     print("--- same storm if the lakes had been empty (lake_fill=0):")
     dry = main(days, duration_h, radius_m, n, lake_fill=0.0, _compare=False)
     out["if_lakes_empty"] = {k: dry[k] for k in ("all", "news_sept2022", "flooded_ha_bbmp", "chance_level", "exposure")

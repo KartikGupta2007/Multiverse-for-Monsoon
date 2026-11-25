@@ -29,12 +29,20 @@ ready to call; nothing here needs UI-side computation beyond plotting.
   <lake> pe factory (2 ha site in the lake), and refusals (earthquake, tsunami, cloud seeding…).
 - A build on a named place (text) is a 2 ha site inside that ward/lake, not the whole area.
 
+## Forecast → impact (new module `twin.outlook`)
+- `city_flood_outlook(date, layers, hydro, days=3, lake_fill=0)` → per day: `valid`, `rain_mean_mm`, `rain_max_mm`,
+  `prob` (flood chance map from the 10 forecast members), `mean_depth`, `flooded_ha`, `exposure`. ~30 s for 3 days.
+  Live today (dry season) it correctly shows no flood risk.
+- `city_flood_nowcast(date, layers, hydro, source="imerg"|"imd", lake_fill=…)` → flood map from observed rain
+  (satellite or gauges). For the Sept 2022 storm the satellite version catches 8 / 20 reported spots vs 21 % by chance.
+
 ## Hindcasts
 `outputs/hindcast_blr_flood_2022.json` (from `scripts/run_hindcast_flood.py`):
 - `news_sept2022.spot` / `.locality`: n, hit, pod, chance, radius_m — the independent test. Headline:
   **12 of 20 reported flood spots caught (60 %) vs 39 % by chance.**
 - `news_points`: list of {locality, lat, lon, level, hit, source_url} → map pins (hit/miss colour, link to source).
 - `if_lakes_empty`: same storm with empty lakes (1 of 20 spots) — the "why lake levels matter" story.
+- `satellite_nowcast`: same storm driven by NASA IMERG rain only (8 of 20 spots, 1.9× chance).
 - `exposure`: buildings (and people once WorldPop is built) in flooded cells; `lake_fill`, `lake_fill_source`.
 - `outputs/hindcast_blr_flood_2022.npz`: prob, mean_depth, rain arrays on the city grid.
 
