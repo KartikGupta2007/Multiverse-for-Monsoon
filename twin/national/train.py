@@ -53,6 +53,8 @@ def main():
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--base", type=int, default=16, help="M3 MPS: 16 ~3 min/epoch, 32 ~8 min/epoch")
     p.add_argument("--dropout", type=float, default=0.1)
+    p.add_argument("--resume", action="store_true",
+                   help="continue from models/unet.pt; it is overwritten only if validation beats its saved val_loss")
     a = p.parse_args()
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
@@ -70,12 +72,20 @@ def main():
     cfg = {"in_ch": IN_DAYS * len(VARS) + 2, "out_ch": OUT_DAYS * len(VARS), "dropout": a.dropout, "base": a.base,
            "in_days": IN_DAYS, "out_days": OUT_DAYS, "vars": list(VARS),
            "train_years": list(TRAIN_YEARS), "val_years": list(VAL_YEARS), "test_years": list(TEST_YEARS)}
-    model = UNet(cfg["in_ch"], cfg["out_ch"], a.dropout, a.base).to(a.device)
+    model = UNet(cfg["in_ch"], cfg["out_ch"], a.dropout, a.base)
+    best = float("inf")
+    if a.resume:
+        ckpt = torch.load(MODELS / "unet.pt", map_location="cpu", weights_only=True)
+        model = UNet(cfg["in_ch"], cfg["out_ch"], ckpt["cfg"]["dropout"], ckpt["cfg"]["base"])
+        model.load_state_dict(ckpt["state_dict"])
+        cfg["base"], cfg["dropout"] = ckpt["cfg"]["base"], ckpt["cfg"]["dropout"]
+        best = float(ckpt["val_loss"])
+        print(f"resuming from epoch {int(ckpt['epoch'])}, val {best:.4f}")
+    model = model.to(a.device)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     tr_idx, va_idx = _issue_days(len(tr)), _issue_days(len(va))
     steps = a.epochs * (len(tr_idx) // a.batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=max(steps, 1))
-    best = float("inf")
     MODELS.mkdir(parents=True, exist_ok=True)
     for ep in range(1, a.epochs + 1):
         t0, tot = time.time(), 0.0
