@@ -12,11 +12,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from twin import config, hindcast, met, smoke  # noqa: E402
 
-STATIONS = {"delhi_smog_2024": ["delhi"], "uk_fire_2024": ["haldwani", "dehradun"]}
+# CPCB CAAQMS station files data/raw/aq/cpcb/<prefix>_*.csv, compared at the city centre (rough: model grid is ~5 km)
+STATIONS = {"delhi_smog_2024": {"delhi": (77.21, 28.61)},
+            "uk_fire_2024": {"dehradun": (78.03, 30.32), "rishikesh": (78.27, 30.09), "kashipur": (78.96, 29.21)}}
+MET = {"delhi_smog_2024": "openmeteo_era5_punjab-delhi_20241015_20241130.nc",
+       "uk_fire_2024": "openmeteo_era5_uttarakhand_20240401_20240531.nc"}
 BIN_DEG = 0.1  # shortcut: fires aggregated to 0.1° × 1 h to keep particle count small
 
 
@@ -36,41 +41,57 @@ def fire_sources(event: str, t0: pd.Timestamp, t1: pd.Timestamp) -> list[dict]:
             for h, x, y, kg in g.itertuples(index=False)]
 
 
-def observed(city: str) -> pd.DataFrame:
-    files = sorted((config.RAW / "aq" / city).glob("pm25_*.csv"))
+def observed(city: str) -> pd.Series:
+    """Hourly PM2.5 (µg/m³) averaged over the city's CPCB stations, UTC index. Empty if no files."""
+    files = sorted((config.RAW / "aq" / "cpcb").glob(f"{city}_*.csv"))
     if not files:
-        return pd.DataFrame()
-    df = pd.concat(pd.read_csv(f) for f in files)
-    df["time"] = pd.to_datetime(df["datetime_utc"]).dt.tz_localize(None)
-    return df
+        return pd.Series(dtype=float)
+    series = []
+    for f in files:
+        df = pd.read_csv(f, usecols=[0, 1])
+        t = pd.to_datetime(df.iloc[:, 0]) - pd.Timedelta(hours=5, minutes=30)  # CPCB timestamps are IST
+        series.append(pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values, index=t))
+    return pd.concat(series, axis=1).mean(axis=1).dropna()
 
 
 def main(event: str):
     ev = config.EVENTS[event]
     t0, t1 = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"]) + pd.Timedelta("23h")
-    wind = met.load_era5(config.RAW / "era5" / "events" / event).sel(time=slice(t0, t1))
+    met_file = config.RAW / "era5" / MET[event]
+    wind = met.load_era5(met_file if met_file.exists() else config.RAW / "era5" / "events" / event).sel(time=slice(t0, t1))
+    blh = wind["blh"]
+    if blh.isnull().any():
+        # rough: Open-Meteo has no BLH over the hills; IST day (10–17 h) 1200 m, night 250 m until real ERA5 arrives
+        ist_hour = ((blh["time"].dt.hour + 5.5) % 24)
+        default = xr.where((ist_hour >= 10) & (ist_hour < 17), 1200.0, 250.0)
+        print(f"  BLH missing in {float(blh.isnull().mean()):.0%} of values -> diurnal default (rough)")
+        blh = blh.fillna(default)
     sources = fire_sources(event, pd.Timestamp(wind.time.values[0]), t1)
     hours = len(wind.time) - 1
     print(f"{event}: {len(sources)} fire sources (0.1°×1h bins), {hours} h")
-    pm = smoke.run(sources, wind, wind["blh"], config.BBOX[ev["region"]], hours=hours, n_per_source=20)
-    for city in STATIONS[event]:
-        obs = observed(city)
-        if obs.empty:
-            print(f"  no observed PM2.5 for {city} (run scripts/download_openaq.py)")
+    pm = smoke.run(sources, wind, blh, config.BBOX[ev["region"]], hours=hours, n_per_source=20)
+    rows = []
+    for city, (lon, lat) in STATIONS[event].items():
+        o = observed(city)
+        if o.empty:
+            print(f"  no CPCB PM2.5 for {city} (data/raw/aq/cpcb/{city}_*.csv)")
             continue
-        lon, lat = obs["lon"].mean(), obs["lat"].mean()
         inc = pm.sel(lon=lon, lat=lat, method="nearest").to_series()
-        o = obs.groupby("time")["pm25_ugm3"].mean()
-        bg = float(o.quantile(0.10))
         df = pd.DataFrame({"observed": o}).join(inc.rename("fire_increment"), how="inner")
-        df["background"] = bg
-        df["model"] = bg + df["fire_increment"]
-        out = config.OUTPUTS / f"hindcast_{event}.csv"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        df.rename_axis("time").reset_index().to_csv(out, index=False)
-        print(f"  {city}: {hindcast.series_skill(df['model'], df['observed'])} -> {out}")
+        df["background"] = float(df["observed"].quantile(0.10))
+        df["model"] = df["background"] + df["fire_increment"]
+        df["city"] = city
+        print(f"  {city}: {hindcast.series_skill(df['model'], df['observed'])}")
+        daily = df[["model", "observed"]].resample("1D").mean()
+        print(f"  {city} daily: r={daily['model'].corr(daily['observed']):.2f}, n={len(daily.dropna())}")
+        rows.append(df)
+    if not rows:
+        print("  no station data for any city; nothing written")
         return
-    print("  no station data for any city; nothing written")
+    out = config.OUTPUTS / f"hindcast_{event}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(rows).rename_axis("time").reset_index().to_csv(out, index=False)
+    print(f"  -> {out}")
 
 
 if __name__ == "__main__":

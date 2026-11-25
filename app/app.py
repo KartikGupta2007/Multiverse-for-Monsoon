@@ -942,6 +942,9 @@ def tab_hindcasts(ctx):
         df = ui.guard(f"{title} station series", hindcast_csv, key)
         if df is None:
             continue
+        if "city" in df:  # one CPCB city per view
+            city = st.radio("Station city", sorted(df["city"].unique()), horizontal=True, key=f"hc_city_{key}")
+            df = df[df["city"] == city]
         from twin.hindcast import series_skill
         s = series_skill(df.set_index("time")["model"], df.set_index("time")["observed"])
         ui.kpi_row([dict(label="Mean error", value=fmt(s["mae"], 0), unit="µg/m³", sub=f"{s['n']} hours"),

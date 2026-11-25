@@ -174,33 +174,65 @@ def test_baseline_and_compare(engines):
 
 # ---------------- parse_text (mocked Anthropic client) ----------------
 
-def test_parse_text_mocked(monkeypatch):
-    nulls = {k: None for k in scenario.EDIT_SCHEMA["properties"]["edits"]["items"]["required"]}
-    out = {"edits": [
-        {**nulls, "target": "land", "type": "remove_lake", "name": "Bellandur", "replace_with": "built"},
-        {**nulls, "target": "forcing", "var": "rain", "op": "set", "value": 150, "when": {"days": 3, "hours": None}},
-        {**nulls, "target": "land", "type": "plant_trees"},
-        {**nulls, "target": "unsupported", "what": "earthquake"},
-    ]}
-    seen = {}
+def _fake_anthropic(monkeypatch, answers):
+    """answers: model id -> dict returned as the JSON text. Records every call in `calls`."""
+    calls = []
 
     class FakeClient:
         def __init__(self, api_key):
-            seen["key"] = api_key
+            calls.append(("key", api_key))
+            self.messages = types.SimpleNamespace(create=self.create)
             self.beta = types.SimpleNamespace(messages=types.SimpleNamespace(create=self.create))
 
         def create(self, **kw):
-            seen.update(kw)
-            return types.SimpleNamespace(stop_reason="end_turn",
-                                         content=[types.SimpleNamespace(type="text", text=json.dumps(out))])
+            calls.append(("call", kw))
+            return types.SimpleNamespace(stop_reason="end_turn", content=[
+                types.SimpleNamespace(type="text", text=json.dumps(answers[kw["model"]]))])
 
     import anthropic
     monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    return calls
+
+
+def _nulls():
+    return {k: None for k in scenario.EDIT_SCHEMA["properties"]["edits"]["items"]["required"]}
+
+
+def test_parse_text_simple_goes_to_haiku(monkeypatch):
+    out = {"edits": [
+        {**_nulls(), "target": "land", "type": "remove_lake", "name": "Bellandur", "replace_with": "built"},
+        {**_nulls(), "target": "forcing", "var": "rain", "op": "set", "value": 150, "when": {"days": 3, "hours": None}},
+        {**_nulls(), "target": "land", "type": "plant_trees"},
+        {**_nulls(), "target": "unsupported", "what": "earthquake"},
+    ]}
+    calls = _fake_anthropic(monkeypatch, {scenario.MODEL_SIMPLE: out})
     edits = scenario.parse_text("Bellandur jheel bhar do aur 3 din 150 mm baarish")
-    assert seen["key"] == "test-key" and seen["model"] == "claude-opus-5-5"
-    assert seen["output_config"]["format"]["schema"] is scenario.EDIT_SCHEMA
+    kw = [c[1] for c in calls if c[0] == "call"]
+    assert ("key", "test-key") in calls and len(kw) == 1  # "ask the user" rejections do not escalate
+    assert kw[0]["model"] == scenario.MODEL_SIMPLE and kw[0]["output_config"]["effort"] == "low"
+    assert kw[0]["output_config"]["format"]["schema"] is scenario.EDIT_SCHEMA and "fallbacks" not in kw[0]
+    assert scenario.parse_text.last_model == scenario.MODEL_SIMPLE
     assert edits[0] == {"type": "remove_lake", "name": "Bellandur", "replace_with": "built"}
     assert edits[1] == {"target": "forcing", "var": "rain", "op": "set", "value": 150.0, "when": {"days": 3}}
     assert "geom missing" in edits[2]["rejected"]
     assert edits[3]["rejected"] == "Ye twin ye model nahi karta: earthquake"
+
+
+def test_parse_text_escalates_bad_haiku_answer(monkeypatch):
+    bad = {"edits": [{**_nulls(), "target": "land", "type": "narrow_drain", "name": "Koramangala", "pct": 300}]}
+    good = {"edits": [{**_nulls(), "target": "land", "type": "narrow_drain", "name": "Koramangala", "pct": 30}]}
+    calls = _fake_anthropic(monkeypatch, {scenario.MODEL_SIMPLE: bad, scenario.MODEL_COMPLEX: good})
+    edits = scenario.parse_text("Koramangala naala 30% patla karo")
+    models = [c[1]["model"] for c in calls if c[0] == "call"]
+    assert models == [scenario.MODEL_SIMPLE, scenario.MODEL_COMPLEX]
+    assert edits == [{"type": "narrow_drain", "name": "Koramangala", "pct": 30.0}]
+    assert scenario.parse_text.last_model == scenario.MODEL_COMPLEX
+
+
+def test_parse_text_complex_goes_to_opus(monkeypatch):
+    out = {"edits": [{**_nulls(), "target": "forcing", "var": "tmax", "op": "add", "value": 2}]}
+    calls = _fake_anthropic(monkeypatch, {scenario.MODEL_COMPLEX: out})
+    scenario.parse_text("Bellandur jheel bhar do, naale 30% patle karo aur 3 din baarish, phir garmi 2 degree")
+    kw = [c[1] for c in calls if c[0] == "call"]
+    assert [k["model"] for k in kw] == [scenario.MODEL_COMPLEX] and kw[0]["fallbacks"] == "default"

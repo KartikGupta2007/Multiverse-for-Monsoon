@@ -13,7 +13,7 @@
 | Accounts | Abhi koi nahi — [DATA_SOURCES.md](DATA_SOURCES.md) se banane hain |
 | Time | **Submission tak total 45 ghante** (prep + build dono isi mein) |
 | Team skills | ML/PyTorch, GIS, Frontend/UI, Data engineering — sab covered |
-| Deliverables | **Live demo + PPT + video + GitHub repo + deployed link** |
+| Deliverables | **Live demo (local laptop) + PPT + video + GitHub repo — deploy NAHI karna** |
 | LLM (text-box what-if) | **Anthropic API key** lenge (Claude Max mein API credits nahi) |
 
 ### Run (code)
