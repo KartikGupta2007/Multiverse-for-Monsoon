@@ -97,6 +97,7 @@ def main(days, duration_h, radius_m, n, lake_fill=1.0, _compare=True):
     chance, bbmp = chance_level(flooded, L, radius_m)
     out["chance_level"] = chance
     out["flooded_ha_bbmp"] = float((flooded & bbmp).sum() * L.cell_area_m2 / 1e4)
+    out["exposure"] = risk.exposure(mean_depth, L)  # people (WorldPop) / buildings (OSM) in cells deeper than 0.3 m
     for kind in ["all", *OBS]:
         sub = obs if kind == "all" else obs[obs["kind"] == kind]
         s = hindcast.flood_skill(mean_depth, L, sub, radius_m=radius_m)
@@ -116,12 +117,13 @@ def main(days, duration_h, radius_m, n, lake_fill=1.0, _compare=True):
                      for a, la, lo, h, u in zip(sub["locality"], sub["lat"], sub["lon"], s["hit"], sub["source_url"])]
             print(f"  news {level:8s} (r={r:.0f} m) POD {s['pod']:.2f} ({s['n_hit']}/{s['n_observed']}) vs chance {ch:.2f}")
         out["news_points"] = rows
-    print(f"  flooded inside BBMP: {out['flooded_ha_bbmp']:.0f} ha")
+    print(f"  flooded inside BBMP: {out['flooded_ha_bbmp']:.0f} ha; exposure {out['exposure']}")
     if not _compare:
         return out
     print("--- same storm if the lakes had been empty (lake_fill=0):")
     dry = main(days, duration_h, radius_m, n, lake_fill=0.0, _compare=False)
-    out["if_lakes_empty"] = {k: dry[k] for k in ("all", "news_sept2022", "flooded_ha_bbmp", "chance_level") if k in dry}
+    out["if_lakes_empty"] = {k: dry[k] for k in ("all", "news_sept2022", "flooded_ha_bbmp", "chance_level", "exposure")
+                             if k in dry}
     config.OUTPUTS.mkdir(parents=True, exist_ok=True)
     (config.OUTPUTS / "hindcast_blr_flood_2022.json").write_text(json.dumps(out, indent=2))
     np.savez_compressed(config.OUTPUTS / "hindcast_blr_flood_2022.npz", prob=prob.astype("float32"),

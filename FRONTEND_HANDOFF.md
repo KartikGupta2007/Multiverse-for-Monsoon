@@ -1,0 +1,51 @@
+# Frontend handoff — new backend pieces to show in the app
+
+Backend is in `twin/` (interfaces in `CONTRACT.md`), validated numbers in `VALIDATION.md`. Everything below is
+ready to call; nothing here needs UI-side computation beyond plotting.
+
+## National Twin (live)
+- `twin.national.data.latest_date()` → last day IMD has published (real-time, provisional). Use it as the default date.
+- `load_state(date, days)` / `load_period(start, end)` join the archive (1990–2025) with IMD real-time (2026).
+  `state.attrs["filled"]` lists fields IMD has not published yet (e.g. `["tmax 2026-11-25"]`) that were carried
+  forward from the day before — show it as a small note. (`app/app.py` already uses this.)
+- `load_imerg(date)` now also reads IMERG **Late** for recent days; `.attrs["source"]` says Final or Late.
+- Assimilation defaults: read `outputs/assimilation_best.json` → `sigma_b`, `sigma_o`, `L_cells` (10, 10, 1).
+  Show the validated average next to the single-day result:
+  "Satellite correction cuts forecast error by 15 % on average (28 recent days, scored against IMD gauges)".
+
+## City Flood / Decision Lab
+- New forcing: `{"target": "forcing", "var": "lake_fill", "op": "set", "value": 0..1}` = lakes already full before the
+  storm (0 empty, 1 brim-full). Suggested slider: "Lakes before the storm: empty ↔ full". Also
+  `flood.run(layers, hydro, rain_mm, duration_h, lake_fill=…)`.
+- `scenario.run(...)["flood"]["exposure"]` → `{"flooded_cells", "people", "buildings"}` (cells with flood chance ≥ 50 %).
+  `people` is WorldPop 2020 (None until the WorldPop layer is built), `buildings` is OSM (837,859 buildings).
+  Direct call: `twin.risk.exposure(depth_or_mean_depth, layers, prob=prob)`.
+- `layers.buildings` (count per 30 m cell) and `layers.population` (people per cell) for map overlays.
+- Text what-if works without an API key: `scenario.parse_text` falls back to `scenario.parse_rules`;
+  `scenario.parse_text.last_model` = `"claude-haiku-5-5"`, `"claude-opus-5-5"` or `"rules (offline…)"`.
+  Understood phrases: lake bhar do / remove, naale N % patle/chaude, N % extra concrete, <ward> mein ped lagao,
+  cool roofs, N mm baarish N din/ghante, temperature N degree badhao/ghatao, monsoon N din/hafte late,
+  jheelein pehle se bhari (lake_fill 1), N hectare parali (Punjab) / jungle aag (Uttarakhand), parali N % kam,
+  <lake> pe factory (2 ha site in the lake), and refusals (earthquake, tsunami, cloud seeding…).
+- A build on a named place (text) is a 2 ha site inside that ward/lake, not the whole area.
+
+## Hindcasts
+`outputs/hindcast_blr_flood_2022.json` (from `scripts/run_hindcast_flood.py`):
+- `news_sept2022.spot` / `.locality`: n, hit, pod, chance, radius_m — the independent test. Headline:
+  **12 of 20 reported flood spots caught (60 %) vs 39 % by chance.**
+- `news_points`: list of {locality, lat, lon, level, hit, source_url} → map pins (hit/miss colour, link to source).
+- `if_lakes_empty`: same storm with empty lakes (1 of 20 spots) — the "why lake levels matter" story.
+- `exposure`: buildings (and people once WorldPop is built) in flooded cells; `lake_fill`, `lake_fill_source`.
+- `outputs/hindcast_blr_flood_2022.npz`: prob, mean_depth, rain arrays on the city grid.
+
+`outputs/hindcast_delhi_smog_2024.csv`, `outputs/hindcast_uk_fire_2024.csv`: columns
+`time, observed, fire_increment, background, model, city` (UTC); background now comes from the 30 days before the
+event. Daily correlation is the fair headline (Rishikesh 0.75).
+
+## Heat
+- `twin.heat.current_coefs()` → MODIS-checked coefficients (`data/processed/heat_coefs.json`); scenarios use them.
+  Report: `outputs/heat_calibration.json` (NDVI −9.3 °C per unit, water vs built −3.7 °C, imperviousness 0 with reason).
+- City NDVI layer is now MODIS (2023–24 median), `layers.meta["ndvi_source"]`.
+
+## Numbers for About / pitch
+See `VALIDATION.md` (tables ready to paste).

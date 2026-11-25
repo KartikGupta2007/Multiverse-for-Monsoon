@@ -53,6 +53,7 @@ def main():
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--base", type=int, default=16, help="M3 MPS: 16 ~3 min/epoch, 32 ~8 min/epoch")
     p.add_argument("--dropout", type=float, default=0.1)
+    p.add_argument("--out", default="unet.pt", help="checkpoint file name in models/ (compare candidates on validation)")
     p.add_argument("--resume", action="store_true",
                    help="continue from models/unet.pt; it is overwritten only if validation beats its saved val_loss")
     a = p.parse_args()
@@ -75,7 +76,7 @@ def main():
     model = UNet(cfg["in_ch"], cfg["out_ch"], a.dropout, a.base)
     best = float("inf")
     if a.resume:
-        ckpt = torch.load(MODELS / "unet.pt", map_location="cpu", weights_only=True)
+        ckpt = torch.load(MODELS / a.out, map_location="cpu", weights_only=True)
         model = UNet(cfg["in_ch"], cfg["out_ch"], ckpt["cfg"]["dropout"], ckpt["cfg"]["base"])
         model.load_state_dict(ckpt["state_dict"])
         cfg["base"], cfg["dropout"] = ckpt["cfg"]["base"], ckpt["cfg"]["dropout"]
@@ -109,9 +110,9 @@ def main():
         if val < best:
             best = val
             torch.save(checkpoint(model.cpu(), cfg, clim, std, land, cube["lat"].values, cube["lon"].values,
-                                  epoch=ep, val_loss=val), MODELS / "unet.pt")
+                                  epoch=ep, val_loss=val), MODELS / a.out)
             model.to(a.device)
-    print(f"best val {best:.4f} -> {MODELS / 'unet.pt'}")
+    print(f"best val {best:.4f} -> {MODELS / a.out}")
 
 
 if __name__ == "__main__":
