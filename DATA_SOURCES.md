@@ -26,6 +26,99 @@
 
 ---
 
+## 0a. Credentials — `.env` file (project root mein)
+
+Exactly yahi naam use karo, taaki code bina badlaav ke keys padh sake. `.env` **commit nahi hogi** (`.gitignore` mein daalo); team ke liye `.env.example` (khaali values ke saath) commit karo.
+
+```
+# NASA Earthdata (IMERG, MODIS, SMAP, SRTM) — earthaccess library ye naam padhti hai
+EARTHDATA_USERNAME=
+EARTHDATA_PASSWORD=
+
+# Copernicus CDS (ERA5) — cdsapi ye naam padhta hai (ya ~/.cdsapirc)
+CDSAPI_URL=https://cds.climate.copernicus.eu/api
+CDSAPI_KEY=
+
+# NASA FIRMS (fire points API)
+FIRMS_MAP_KEY=
+
+# OpenAQ (CPCB AQI via API)
+OPENAQ_API_KEY=
+
+# MOSDAC (ISRO INSAT data)
+MOSDAC_USERNAME=
+MOSDAC_PASSWORD=
+
+# Bhuvan (NRSC)
+BHUVAN_USERNAME=
+BHUVAN_PASSWORD=
+
+# Anthropic (text-box what-if)
+ANTHROPIC_API_KEY=
+
+# Hugging Face (deploy)
+HF_TOKEN=
+```
+
+---
+
+## 0b. Data folder layout
+
+Saara data `data/` mein. `data/` bhi **commit nahi hoga** (bada hai) — `.gitignore` mein daalo.
+
+```
+data/
+  raw/                      # jaisa download hua, waisa hi — haath se edit nahi
+    imd/
+      rain_0.25/            # IMD daily rain 0.25°, 1990–2024
+      tmax_1.0/             # IMD daily tmax 1°, 1990–2024
+      tmin_1.0/             # IMD daily tmin 1°, 1990–2024
+    imerg/
+      daily/                # GPM_3IMERGDF, India, 2000–2024
+      halfhourly/           # GPM_3IMERGHHL, event dates + last 30 days
+    era5/                   # u10, v10, blh, t2m, d2m — India 2015–2024 + events
+    mosdac/
+      rain/                 # 3RIMG_L2B_HEM / IMR
+      lst/                  # 3RIMG_L2B_LST
+      aod/                  # 3RIMG_L2B_AOD
+    dem/                    # Bengaluru: cartodem/ ya glo30/
+    lulc/                   # Bengaluru: bhuvan/ ya worldcover/
+    osm/                    # Bengaluru extract (.osm.pbf ya .gpkg)
+    opencity/               # wards, storm_drains, lakes, flood_spots
+    modis/
+      lst/                  # MOD11A1, Bengaluru 2019–2024
+      ndvi/                 # MOD13Q1, Bengaluru 2019–2024
+    smap/                   # SPL3SMP_E soil moisture
+    firms/                  # VIIRS fire points: 2024_oct_nov/, 2024_apr_may/
+    aq/                     # CPCB/OpenAQ PM2.5: delhi/, dehradun/, haldwani/
+    boundaries/             # official India, state, district
+    worldpop/               # (optional) population 100 m
+  processed/                # sirf code banayega — haath se kuch mat daalo
+```
+
+**File naming:** `<source>_<variable>_<region>_<start>_<end>.<ext>`
+Example: `era5_blh_india_2015_2024.nc`, `firms_viirs_punjab_20241015_20241130.csv`, `dem_glo30_blr.tif`
+
+**Har folder mein ek `SOURCE.txt`** likho: kahan se download kiya (URL), kis date ko, product code/version. Pitch aur README mein data provenance ke liye kaam aayega.
+
+---
+
+## 0c. Bina account ke — ye abhi download kar sakte ho
+
+| Data | Kaise | Folder |
+|---|---|---|
+| IMD rain/tmax/tmin | `pip install imdlib` → `imdlib.get_data(...)` | `raw/imd/` |
+| OpenStreetMap Bengaluru | Geofabrik southern-zone ya `osmnx` | `raw/osm/` |
+| ESA WorldCover 10 m | https://esa-worldcover.org/en/data-access | `raw/lulc/worldcover/` |
+| Copernicus DEM GLO-30 | https://registry.opendata.aws/copernicus-dem/ | `raw/dem/glo30/` |
+| OpenCity BBMP data | https://data.opencity.in | `raw/opencity/` |
+| Open-Meteo | API, koi download nahi — code se call | — |
+| WorldPop (optional) | https://www.worldpop.org | `raw/worldpop/` |
+
+Accounts approve hote hi baaki (IMERG, ERA5, MOSDAC, FIRMS, MODIS, OpenAQ) download karo.
+
+---
+
 ## 1. Regions aur dates (download yahi karna hai)
 
 | Region | Bounding box (lon, lat) | Kyun |
