@@ -49,16 +49,20 @@ def main():
     L = land.load_city("blr")
     H = flood.prepare(L)
 
+    fill = step("lake state from the last 10 days of IMD rain", lambda: outlook.lake_fill_from_antecedent(date, L)) or 0.0
+    print(f"   lake_fill = {fill:.2f}", flush=True)
+
     def do_outlook():
-        o = outlook.city_flood_outlook(date, L, H)
+        o = outlook.city_flood_outlook(date, L, H, lake_fill=fill)
         save("live_outlook", {f"prob_d{x['lead']}": x["prob"].astype("float32") for x in o},
-             {"issued": date, "days": [{k: x[k] for k in ("lead", "valid", "rain_mean_mm", "rain_max_mm",
+             {"issued": date, "lake_fill": fill, "days": [{k: x[k] for k in ("lead", "valid", "rain_mean_mm", "rain_max_mm",
                                                          "flooded_ha", "exposure")} for x in o]})
 
     def do_nowcast():
-        n = outlook.city_flood_nowcast(date, L, H, source="imerg")
+        n = outlook.city_flood_nowcast(date, L, H, source="imerg", lake_fill=fill)
         save("live_nowcast", {"prob": n["prob"].astype("float32"), "mean_depth": n["mean_depth"].astype("float32")},
-             {k: n[k] for k in ("date", "source", "rain_mean_mm", "rain_max_mm", "flooded_ha", "exposure")})
+             {**{k: n[k] for k in ("date", "source", "rain_mean_mm", "rain_max_mm", "flooded_ha", "exposure")},
+              "lake_fill": fill})
 
     def do_hazards():
         o = hazards.hazard_outlook(date)

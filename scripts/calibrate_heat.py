@@ -100,7 +100,22 @@ def main():
              "imperv_source": "set to 0: MODIS daytime fits give -4.4..-0.1, never positive, once NDVI is included",
              "albedo_source": "literature (no measured albedo layer)"}
     (config.PROCESSED / "heat_coefs.json").write_text(json.dumps(coefs, indent=2))
+    # robustness: same fit for the BBMP wards only and for the cool season (the imperviousness sign decision)
+    import geopandas as gpd
+    from rasterio import features
+    wards = gpd.read_file(config.RAW / "opencity" / land.WARDS_KML).to_crs("EPSG:4326")
+    bbmp = features.geometry_mask(wards.geometry, lshape, l_tr, invert=True)
+    robust = []
+    for season, months in [("Mar-May", [3, 4, 5]), ("Oct-Jan", [10, 11, 12, 1])]:
+        lm = (lst["LST_Day_1km"].where(qc_ok) - 273.15).sel(time=lst["time"].dt.month.isin(months)).mean("time")
+        yy = north_up(lm, l_up)
+        for area, mask in [("whole box", np.ones(lshape, bool)), ("BBMP only", bbmp)]:
+            m = np.isfinite(yy) & np.isfinite(X).all(-1) & mask
+            b = fit(X[m], yy[m])
+            robust.append({"season": season, "area": area, "cells": int(m.sum()), "ndvi": float(b[1]),
+                           "imperv": float(b[2]), "water_vs_built": float(b[3] - b[2]), "r2": r2(X[m], yy[m], b)})
     report = {"coefs": coefs, "intercept_c": float(beta[0]), "r2": r2_all, "r2_west_fit_east_test": r2_we,
+              "robustness": robust,
               "r2_east_fit_west_test": r2_ew, "cells_1km": int(ok.sum()), "median_clear_days_per_cell": n_obs,
               "lst_season": "Mar-May 2023-2024 daytime (MODIS Terra ~10:30 local)",
               "defaults_before": {k: v for k, v in heat.DEFAULT_COEFS.items() if k != "fitted"}}

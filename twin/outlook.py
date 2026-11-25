@@ -11,6 +11,24 @@ import xarray as xr
 STORM_HOURS = 5.0
 
 
+# rough: lakes count as full after this much rain over the city in the previous 10 days (prior, not fitted; the
+# Sept 2022 floods followed ~215 mm in 10 days with 162 lakes reported full)
+LAKES_FULL_AFTER_MM = 150.0
+
+
+def lake_fill_from_antecedent(date: str, layers, days: int = 10) -> float:
+    """Share of lake storage already used, from observed IMD rain over the city in the `days` days up to `date`."""
+    import pandas as pd
+
+    from twin.national.data import load_period
+    end = pd.Timestamp(date)
+    rain = load_period(str((end - pd.Timedelta(days=days - 1)).date()), str(end.date()))["rain"]
+    x0, y0 = layers.transform.c, layers.transform.f + layers.transform.e * layers.shape[0]
+    x1, y1 = layers.transform.c + layers.transform.a * layers.shape[1], layers.transform.f
+    city = rain.sel(lat=slice(y0 - 0.125, y1 + 0.125), lon=slice(x0 - 0.125, x1 + 0.125)).mean(["lat", "lon"])
+    return float(np.clip(float(city.sum()) / LAKES_FULL_AFTER_MM, 0.0, 1.0))
+
+
 def rain_on_city(da: xr.DataArray, layers) -> np.ndarray:
     """0.25° rain field (lat, lon) -> city 30 m grid (bilinear, nearest at the edges)."""
     H, W = layers.shape
