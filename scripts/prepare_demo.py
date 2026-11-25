@@ -1,0 +1,66 @@
+"""One command before the demo: refresh live data, then precompute the live outputs the app can show instantly.
+
+Steps (each step reports and continues if it fails, so a missing network never blocks the demo):
+  1. scripts/download_recent.py  - IMD real-time grids + IMERG Late (needs network; Earthdata login for IMERG)
+  2. live 3-day Bengaluru flood outlook from the UNet forecast  -> outputs/live_outlook.npz + live_outlook.json
+  3. satellite flood nowcast for the latest day (IMERG Late)     -> outputs/live_nowcast.npz + live_nowcast.json
+Usage: .venv/bin/python -u scripts/prepare_demo.py [--skip-download]
+"""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from twin import config, flood, land, outlook  # noqa: E402
+from twin.national.data import latest_date  # noqa: E402
+
+
+def step(name, fn):
+    print(f"== {name}", flush=True)
+    try:
+        return fn()
+    except Exception as e:  # keep going: the demo can run on whatever succeeded
+        print(f"   FAILED: {type(e).__name__}: {e}", flush=True)
+
+
+def save(name, arrays, meta):
+    config.OUTPUTS.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(config.OUTPUTS / f"{name}.npz", **arrays)
+    (config.OUTPUTS / f"{name}.json").write_text(json.dumps(meta, indent=2, default=float))
+    print(f"   -> outputs/{name}.npz/.json: {meta}", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skip-download", action="store_true")
+    a = ap.parse_args()
+    if not a.skip_download:
+        step("refresh IMD real-time + IMERG Late", lambda: subprocess.run(
+            [sys.executable, "-u", str(ROOT / "scripts" / "download_recent.py")], check=True, cwd=ROOT))
+    date = str(latest_date().date())
+    print(f"latest IMD day: {date}", flush=True)
+    L = land.load_city("blr")
+    H = flood.prepare(L)
+
+    def do_outlook():
+        o = outlook.city_flood_outlook(date, L, H)
+        save("live_outlook", {f"prob_d{x['lead']}": x["prob"].astype("float32") for x in o},
+             {"issued": date, "days": [{k: x[k] for k in ("lead", "valid", "rain_mean_mm", "rain_max_mm",
+                                                         "flooded_ha", "exposure")} for x in o]})
+
+    def do_nowcast():
+        n = outlook.city_flood_nowcast(date, L, H, source="imerg")
+        save("live_nowcast", {"prob": n["prob"].astype("float32"), "mean_depth": n["mean_depth"].astype("float32")},
+             {k: n[k] for k in ("date", "source", "rain_mean_mm", "rain_max_mm", "flooded_ha", "exposure")})
+
+    step("3-day flood outlook from the forecast", do_outlook)
+    step("satellite flood nowcast (IMERG)", do_nowcast)
+
+
+if __name__ == "__main__":
+    main()

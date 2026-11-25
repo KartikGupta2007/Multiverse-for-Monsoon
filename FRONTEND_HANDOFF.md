@@ -36,6 +36,11 @@ ready to call; nothing here needs UI-side computation beyond plotting.
 - `city_flood_nowcast(date, layers, hydro, source="imerg"|"imd", lake_fill=…)` → flood map from observed rain
   (satellite or gauges). For the Sept 2022 storm the satellite version catches 8 / 20 reported spots vs 21 % by chance.
 
+## Precomputed live outputs (`scripts/prepare_demo.py`, run before the demo)
+- `outputs/live_outlook.json` + `.npz` (`prob_d1..d3` flood chance maps on the city grid): 3-day flood outlook issued
+  on the latest IMD day, with rain stats, flooded ha and exposure per day.
+- `outputs/live_nowcast.json` + `.npz` (`prob`, `mean_depth`): flood map from the latest IMERG Late satellite rain.
+
 ## Hindcasts
 `outputs/hindcast_blr_flood_2022.json` (from `scripts/run_hindcast_flood.py`):
 - `news_sept2022.spot` / `.locality`: n, hit, pod, chance, radius_m — the independent test. Headline:
