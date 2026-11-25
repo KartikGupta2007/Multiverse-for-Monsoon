@@ -102,7 +102,7 @@ def engines(monkeypatch):
     calls = []
     install("land", apply_edits=apply_edits, resolve_place=lambda name, layers=None, kind=None: (None, None))
     install("flood", HOTSPOT_DEPTH_M=0.3, prepare=lambda layers: "hydro",
-            run=lambda layers, hydro, rain_mm, duration_h: layers.imperv * rain_mm / 100)
+            run=lambda layers, hydro, rain_mm, duration_h, lake_fill=0.0: layers.imperv * rain_mm / 100)
     install("smoke", PRESETS={"rice_straw": {"fuel_t_ha": 6.0, "combustion": 0.8, "ef_g_kg": 10.0}},
             fire_emission_kg=lambda area_ha, fuel_t_ha, combustion, ef_g_kg: area_ha * fuel_t_ha * combustion * ef_g_kg,
             run=lambda sources, wind, blh, bbox: calls.append((sources, wind, blh, bbox)) or

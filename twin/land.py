@@ -79,6 +79,8 @@ class Layers:
     assets: gpd.GeoDataFrame
     sources: list = field(default_factory=list)
     meta: dict = field(default_factory=dict)
+    buildings: np.ndarray | None = None   # OSM buildings per cell (count), None if not built
+    population: np.ndarray | None = None  # WorldPop 2020 people per cell, None if not built
 
     @property
     def shape(self):
@@ -220,12 +222,32 @@ def build_city(city: str = "blr"):
     assets = _assets_from_osm(gpd.read_file(osm, layer="assets").to_crs("EPSG:4326"))
 
     lat_c = transform.f + transform.e * shp[0] / 2
+    area = cell_area_m2(transform, lat_c)
+    extra = {}
+    bfile = config.RAW / "osm" / f"osm_{city}_buildings.csv.gz"  # scripts/extract_buildings.py
+    if bfile.exists():
+        b = pd.read_csv(bfile, usecols=["lon", "lat"])
+        cols, rows = ~transform * (b["lon"].to_numpy(), b["lat"].to_numpy())
+        r, c = np.floor(rows).astype(int), np.floor(cols).astype(int)
+        ok = (r >= 0) & (r < shp[0]) & (c >= 0) & (c < shp[1])
+        extra["buildings"] = np.bincount(r[ok] * shp[1] + c[ok], minlength=shp[0] * shp[1]).reshape(shp).astype("uint16")
+        meta["buildings_source"] = f"osm building centroids ({int(ok.sum())})"
+    pfile = config.RAW / "worldpop" / f"worldpop_ppp_2020_constrained_{city}.tif"
+    if pfile.exists():  # people per 100 m pixel -> density -> people per 30 m cell (nearest keeps totals close)
+        with rasterio.open(pfile) as src:
+            pop = src.read(1).astype("float32")
+            pop = np.where(pop > 0, pop, 0.0)
+            src_area = cell_area_m2(src.transform, lat_c)
+            dens = np.zeros(shp, "float32")
+            reproject(pop / src_area, dens, src_transform=src.transform, src_crs=src.crs, dst_transform=transform,
+                      dst_crs=crs, resampling=Resampling.nearest)
+        extra["population"] = (dens * area).astype("float32")
+        meta["population_source"] = f"WorldPop 2020 constrained 100 m ({float(pop.sum()):.0f} people in box)"
     out = config.PROCESSED / f"{city}_layers"
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "arrays.npz", dem=dem, lulc=lulc, imperv=imperv.astype("float32"),
-                        ndvi=ndvi, albedo=albedo, lake_id=lake_id)
-    (out / "meta.json").write_text(json.dumps({"transform": list(transform)[:6],
-                                               "cell_area_m2": cell_area_m2(transform, lat_c), **meta}))
+                        ndvi=ndvi, albedo=albedo, lake_id=lake_id, **extra)
+    (out / "meta.json").write_text(json.dumps({"transform": list(transform)[:6], "cell_area_m2": area, **meta}))
     for name, gdf in [("lakes", lakes), ("drains", drains), ("assets", assets)]:
         gdf.to_file(out / "vectors.gpkg", layer=name, driver="GPKG")
     return out
@@ -241,7 +263,9 @@ def load_city(city: str = "blr") -> Layers:
                   burned=np.zeros(a["dem"].shape, bool), lake_id=a["lake_id"],
                   transform=Affine(*meta.pop("transform")), cell_area_m2=meta.pop("cell_area_m2"),
                   lakes=gpd.read_file(gp, layer="lakes"), drains=gpd.read_file(gp, layer="drains"),
-                  assets=gpd.read_file(gp, layer="assets"), meta=meta)
+                  assets=gpd.read_file(gp, layer="assets"), meta=meta,
+                  buildings=a["buildings"] if "buildings" in a.files else None,
+                  population=a["population"] if "population" in a.files else None)
 
 
 # ---------------------------------------------------------------- place names -> geometry

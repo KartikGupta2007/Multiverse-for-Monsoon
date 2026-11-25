@@ -153,3 +153,20 @@ def test_route_floodplain_spills_downstream():
     # u0: 300 in, 100 via drain, ponds max 50, spills 150 -> u1 gets 100+150+100 local = 350, ponds 50
     ex = flood.route(np.array([300.0, 100.0]), np.zeros(2), np.full(2, 100.0), hydro, hold=np.full(2, 50.0))
     np.testing.assert_allclose(ex, [50, 50])
+
+
+def test_full_lakes_flood_more_and_exposure(layers, monkeypatch):
+    from twin import risk
+    monkeypatch.setattr(flood, "CAPACITY_FACTOR", 1.0)
+    monkeypatch.setattr(flood, "FLOODPLAIN_STAGE_M", 10.0)
+    hydro = flood.prepare(layers, cache=False)
+    empty = flood.run(layers, hydro, 150, 3, lake_fill=0.0)
+    full = flood.run(layers, hydro, 150, 3, lake_fill=1.0)
+    assert full.sum() > empty.sum()
+    layers.population = np.full(layers.shape, 2.0, "float32")
+    layers.buildings = np.ones(layers.shape, "uint16")
+    e = risk.exposure(full, layers)
+    wet = int((full > flood.HOTSPOT_DEPTH_M).sum())
+    assert e == {"flooded_cells": wet, "people": 2.0 * wet, "buildings": float(wet)}
+    layers.population = None
+    assert risk.exposure(full, layers)["people"] is None
