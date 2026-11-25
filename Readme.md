@@ -1,4 +1,36 @@
-# India Climate Digital Twin — Project Notes
+# India Climate Twin
+
+A digital twin of India's weather that runs on India's own data, forecasts the next three days, corrects itself with
+satellite rain, and turns weather into consequences — flooded streets, buildings at risk, smoke plumes, heat, crop
+stress — so a decision can be tested before anyone builds, burns or drains. Built for ISRO's Bharatiya Antariksh
+Hackathon 2026, problem statement 5.
+
+**Validated results** (details and method in [VALIDATION.md](VALIDATION.md); nothing below was tuned on its test set):
+
+| What | Result |
+|---|---|
+| 3-day AI forecast, India 0.25°, test years 2021–2024 | rain error 24–32 % below "same as today", 20–27 % below seasonal average; Tmin/Tmax 3–22 % / 19–51 % better |
+| Satellite correction (NASA IMERG), latest 28 days of 2026 | forecast error −15 %, better on 79 % of days |
+| Bengaluru flood replay, 5 Sept 2022, vs 36 news-reported flooded places | 12 / 20 named spots caught (60 % vs 39 % by chance); satellite rain alone 1.9× chance |
+| Forest-fire smoke vs CPCB, Rishikesh Apr–May 2024 | daily correlation 0.75 |
+| Heat engine vs NASA MODIS land-surface temperature | vegetation cooling −9.3 °C per unit NDVI (literature −10) |
+| Crop water stress | Karnataka 2023 drought 0.28 vs 2022 0.07 |
+
+**Engines** (`twin/`): national forecast (UNet + MC-dropout ensemble) and satellite assimilation · city flood
+(SCS-CN runoff → BBMP drains → lake cascade → height above drainage) · smoke (FIRMS fires, ERA5 winds, particles) ·
+heat (MODIS-checked) · vegetation / crop water balance · risk and exposure (OSM buildings, WorldPop) · scenario
+editor (any decision as an edit; text in Hinglish or English, offline rules when no LLM is reachable).
+
+**Data**: IMD gridded archive 1990–2025 + IMD real-time 2026, NASA IMERG (Final + Late), ERA5, NASA FIRMS, CPCB,
+NASA MODIS, Copernicus DEM, ESA WorldCover, OpenStreetMap, BBMP/KSRSAC storm drains, lakes, wards and flood spots
+(OpenCity), WorldPop. See [DATA_SOURCES.md](DATA_SOURCES.md).
+
+**Run**: see "Run (code)" below; before a demo `.venv/bin/python -u scripts/prepare_demo.py`, then
+`.venv/bin/streamlit run app/app.py`. Demo script and answers to hard questions: [PITCH.md](PITCH.md).
+
+---
+
+# Project notes (design discussion, Hinglish)
 
 > Ye file humari poori discussion ka saar hai: problem statement, ISRO BAH 2026 ki research, concepts, aur final architecture.
 > Status: **architecture stage** (abhi task division nahi kiya hai).
