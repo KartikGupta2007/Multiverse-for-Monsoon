@@ -69,10 +69,10 @@ Saara data `data/` mein. `data/` bhi **commit nahi hoga** (bada hai) — `.gitig
 ```
 data/
   raw/                      # jaisa download hua, waisa hi — haath se edit nahi
-    imd/
-      rain/                 # IMD daily rain 0.25°, 1990–2024 (imdlib yearwise: <year>.grd)
-      tmax/                 # IMD daily tmax 1°, 1990–2024 (imdlib yearwise: <year>.GRD)
-      tmin/                 # IMD daily tmin 1°, 1990–2024 (imdlib yearwise: <year>.GRD)
+    imd/                    # imdlib "yearwise" layout: imdlib.open_data(var, y1, y2, 'yearwise', 'data/raw/imd')
+      rain/                 # IMD daily rain 0.25°, 1990–2024 (<year>.grd)
+      tmax/                 # IMD daily tmax 1°, 1990–2024 (<year>.GRD)
+      tmin/                 # IMD daily tmin 1°, 1990–2024 (<year>.GRD)
     imerg/
       daily/                # GPM_3IMERGDF, India, 2000–2024
       halfhourly/           # GPM_3IMERGHHL, event dates + last 30 days
@@ -144,6 +144,8 @@ Accounts approve hote hi baaki (IMERG, ERA5, MOSDAC, FIRMS, MODIS, OpenAQ) downl
 | **NASA IMERG** | Satellite rain 0.1°, half-hourly/daily | Earthdata | https://disc.gsfc.nasa.gov | Daily Final `GPM_3IMERGDF` (2000–2024, India bbox); Half-hourly Late `GPM_3IMERGHHL` for last 30 days + hindcast events | HDF5 / NetCDF |
 | **MOSDAC INSAT-3D/3DR/3DS** | Rain (HEM / IMR), LST, AOD, SST | MOSDAC | https://www.mosdac.gov.in | Rain: `3RIMG_L2B_HEM` / `3RIMG_L2B_IMR`; LST: `3RIMG_L2B_LST`; AOD: `3RIMG_L2B_AOD` — hindcast dates + last 30 days **(product codes catalog pe verify karo)** | HDF5 |
 | **ERA5 (Copernicus CDS)** | Hourly 10 m wind (u, v), BLH, 2 m temp, dewpoint, precip | CDS | https://cds.climate.copernicus.eu → `reanalysis-era5-single-levels` | Variables: `10m_u_component_of_wind`, `10m_v_component_of_wind`, `boundary_layer_height`, `2m_temperature`, `2m_dewpoint_temperature`; India bbox; **2015–2024** + hindcast dates | NetCDF / GRIB |
+| ⚠️ **Date alignment (checked 2026-11-25)** | IMD rain ka din D = D ko 08:30 IST pe khatam 24 ghante. IMERG/ERA5 UTC din hain. **IMD[D] ≈ IMERG[D−1]** (2022: corr 0.97 shift ke saath vs 0.81 bina shift, central India; Bengaluru 0.87 vs 0.37). Assimilation/compare se pehle shift karo | | | | |
+| **ERA5 — what we actually used (2026-11-25)** | CDS ab ek user ki sirf 1 queued request allow karta hai, aur queue 4+ ghante. Isliye events ka ERA5 **Open-Meteo archive (`models=era5`)** se liya: `scripts/download_openmeteo_era5.py` → `data/raw/era5/openmeteo_era5_*.nc`. CDS file se check kiya: BLH/t2m/d2m/u10/v10 corr ≥ 0.998 (same data) | Nahi | | | |
 | **Open-Meteo** | Live forecast + global model (ECMWF/GFS) baseline + historical | Nahi | https://open-meteo.com | Live wind/BLH/temp fallback; "global baseline" comparison ke liye historical forecast API | JSON API |
 
 ---
@@ -155,7 +157,7 @@ Accounts approve hote hi baaki (IMERG, ERA5, MOSDAC, FIRMS, MODIS, OpenAQ) downl
 | **CartoDEM (Bhuvan)** | DEM ~30 m (India ka apna) | Bhuvan | https://bhuvan-app3.nrsc.gov.in/data/download/index.php (verify) | Bengaluru bbox tiles |
 | Copernicus DEM GLO-30 (fallback) | DEM 30 m | Nahi | https://registry.opendata.aws/copernicus-dem/ | Bengaluru bbox |
 | SRTM 30 m (fallback) | DEM 30 m | Earthdata / OpenTopography | https://opentopography.org | Bengaluru bbox |
-| **Bhuvan LULC** | Land use (India ka) | Bhuvan | https://bhuvan.nrsc.gov.in (Thematic services) | Bengaluru LULC — download allowed hai ya sirf view, verify |
+| **Bhuvan LULC** | Land use (India ka) | Bhuvan | https://bhuvan.nrsc.gov.in (Thematic services) | **Checked 2026-11-25:** Open Data Archive pe LULC download sirf 30″ / 2′ / 5′ (~1 km+) — city 30 m ke liye bekaar, national ke liye theek. City ke liye WorldCover 10 m use karo |
 | **ESA WorldCover 10 m** (fallback / extra detail) | Land cover 10 m (built, tree, grass, crop, water) | Nahi | https://esa-worldcover.org/en/data-access | 2021 tile covering Bengaluru |
 | **OpenStreetMap** | Naale, jheelein, roads, buildings, underpass, hospital, school, substation, factories (`landuse=industrial`) | Nahi | https://download.geofabrik.de/asia/india.html (southern zone) · ya `osmnx` | Bengaluru bbox: `waterway=*`, `natural=water`, `highway=*`, `building=*`, `tunnel=yes`, `amenity=hospital/school`, `power=substation`, `landuse=industrial` |
 | **OpenCity (BBMP data)** | Ward boundaries, storm-water drains, lakes, flood-vulnerable locations | Nahi | https://data.opencity.in | BBMP wards, SWD network, lakes, flood-prone spots **(dataset names verify)** |
@@ -174,8 +176,8 @@ Accounts approve hote hi baaki (IMERG, ERA5, MOSDAC, FIRMS, MODIS, OpenAQ) downl
 | **Bhuvan fire alerts** | ISRO forest fire points | Bhuvan | https://bhuvan.nrsc.gov.in (verify section) | Uttarakhand 2024 |
 | FSI forest fire alerts | Forest Survey of India alerts | Nahi | https://fsiforestfire.gov.in (verify) | Uttarakhand 2024 |
 | IARI CREAMS parali reports | Punjab/Haryana daily burning counts | Nahi | https://creams.iari.res.in (verify) | Oct–Nov 2024 bulletins |
-| **CPCB CAAQMS** | Station PM2.5, AQI (hourly) | Nahi (website) | https://airquality.cpcb.gov.in/ccr/ | Delhi + Dehradun/Haldwani stations, event dates |
-| **OpenAQ** | Same CPCB data, API se | API key | https://openaq.org | Same — download easy |
+| **CPCB CAAQMS** | Station PM2.5, AQI (hourly) | Nahi (website, CAPTCHA) | https://airquality.cpcb.gov.in/ccr/repository/data | **Done 2026-11-25:** 2024 hourly files, 8 Delhi + Dehradun/Rishikesh/Kashipur (Haldwani mein station nahi) → `data/raw/aq/` |
+| **OpenAQ** | Same CPCB data, API se | API key | https://openaq.org | **Checked 2026-11-25: CPCB data 2024 mein nahi hai** (sensors 2018 tak, phir Feb 2025 se). 2024 events ke liye CPCB CCR use karo; OpenAQ sirf 2025+ / live ke liye |
 | **INSAT AOD (MOSDAC)** | Satellite dhuan (aerosol) | MOSDAC | https://www.mosdac.gov.in | Event dates |
 | **ERA5** | Wind + BLH | CDS | (upar) | Event dates, hourly |
 
