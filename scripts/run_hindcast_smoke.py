@@ -22,6 +22,8 @@ STATIONS = {"delhi_smog_2024": {"delhi": (77.21, 28.61)},
             "uk_fire_2024": {"dehradun": (78.03, 30.32), "rishikesh": (78.27, 30.09), "kashipur": (78.96, 29.21)}}
 MET = {"delhi_smog_2024": "openmeteo_era5_punjab-delhi_20241015_20241130.nc",
        "uk_fire_2024": "openmeteo_era5_uttarakhand_20240401_20240531.nc"}
+# Open-Meteo has no BLH for Jan-Jun 2024: borrow real ERA5 BLH from the same season one year earlier (same grid)
+BLH_PROXY = {"uk_fire_2024": "openmeteo_era5_uttarakhand_2023_20230401_20230531.nc"}
 BIN_DEG = 0.1  # shortcut: fires aggregated to 0.1° × 1 h to keep particle count small
 
 
@@ -41,9 +43,23 @@ def fire_sources(event: str, t0: pd.Timestamp, t1: pd.Timestamp) -> list[dict]:
             for h, x, y, kg in g.itertuples(index=False)]
 
 
+def station_files(city: str) -> list:
+    return sorted((config.RAW / "aq" / "cpcb").glob(f"{city}_*.csv"))
+
+
+def station_coords(city: str, centre) -> list:
+    """(lon, lat) per CPCB station from stations.csv; city centre if the list is missing."""
+    p = config.RAW / "aq" / "cpcb" / "stations.csv"
+    if not p.exists():
+        return [centre]
+    st = pd.read_csv(p).set_index("file")
+    return [(float(st.loc[f.name, "lon"]), float(st.loc[f.name, "lat"])) if f.name in st.index else centre
+            for f in station_files(city)]
+
+
 def observed(city: str) -> pd.Series:
     """Hourly PM2.5 (µg/m³) averaged over the city's CPCB stations, UTC index. Empty if no files."""
-    files = sorted((config.RAW / "aq" / "cpcb").glob(f"{city}_*.csv"))
+    files = station_files(city)
     if not files:
         return pd.Series(dtype=float)
     series = []
@@ -61,6 +77,12 @@ def main(event: str):
     met_file = config.RAW / "era5" / MET[event]
     wind = met.load_era5(met_file if met_file.exists() else config.RAW / "era5" / "events" / event).sel(time=slice(t0, t1))
     blh = wind["blh"]
+    proxy = config.RAW / "era5" / BLH_PROXY.get(event, "-")
+    if blh.isnull().any() and proxy.is_file():
+        p = met.load_era5(proxy)["blh"]
+        p = p.assign_coords(time=p["time"].to_index() + pd.DateOffset(years=1))  # 2023 season -> 2024 dates
+        blh = blh.fillna(p.reindex_like(blh, method="nearest"))
+        print(f"  BLH from {proxy.name} (same season, 2023)")
     if blh.isnull().any():
         # rough: Open-Meteo has no BLH over the hills; IST day (10–17 h) 1200 m, night 250 m until real ERA5 arrives
         ist_hour = ((blh["time"].dt.hour + 5.5) % 24)
@@ -77,7 +99,8 @@ def main(event: str):
         if o.empty:
             print(f"  no CPCB PM2.5 for {city} (data/raw/aq/cpcb/{city}_*.csv)")
             continue
-        inc = pm.sel(lon=lon, lat=lat, method="nearest").to_series()
+        pts = station_coords(city, (lon, lat))  # model sampled at each station, averaged like the observations
+        inc = pd.concat([pm.sel(lon=x, lat=y, method="nearest").to_series() for x, y in pts], axis=1).mean(axis=1)
         df = pd.DataFrame({"observed": o}).join(inc.rename("fire_increment"), how="inner")
         df["background"] = float(df["observed"].quantile(0.10))
         df["model"] = df["background"] + df["fire_increment"]
