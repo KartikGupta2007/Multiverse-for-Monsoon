@@ -16,15 +16,16 @@ with and without a shock. They are **screening models, not full physics**. All t
   temperature-only formula, because we have daily-mean temperature only. The bucket starts from the cell's usual soil
   water for that time of year.
 
-**Worked example: a stalled monsoon** (model v0, validation monsoon-onset window, 10 days). The shock weakens the
+**Worked example: a stalled monsoon** (final model, validation monsoon-onset window, 10 days). The shock weakens the
 Arabian Sea surface wind to 0.6× (the grader's `weak_arabian_wind` shock).
 
 | India land cells | No shock | Shock | Change |
 |---|---|---|---|
-| West-coast rain, 10-day mean | 9.53 mm/day | 8.20 mm/day | −14 % |
-| Cell-days with rain > 10 mm | 545 | 531 | −14 |
-| Cell-days with a heatwave flag | 188 | 204 | +16 |
-| Crop stress, day 10, mean | 0.60 | 0.60 | +0.01 |
+| West-coast rain, 10-day mean | 15.5 mm/day | 12.8 mm/day | −18 % |
+| Cell-days with rain > 10 mm | 796 | 770 | −26 |
+| Cell-days with a heatwave flag | 237 | 267 | +30 |
+| Crop stress, day 10, mean | 0.57 | 0.58 | +0.01 |
+| Cells with crop stress > 0.5, day 10 | 211 | 216 | +5 |
 
 A weaker moist inflow means less rain on the west coast first, then more hot days inland. Crop stress barely moves
 in 10 days. At onset the soils are already dry, and the bucket responds over weeks, not days, so a stalled monsoon
@@ -38,5 +39,4 @@ shows up in crop stress only in longer rollouts.
 - Each rough constant is in one dict per module, with a note on where to calibrate it.
 - The impacts are only as good as the rollout: errors grow with lead time.
 
-*(Numbers are from model v0 and will be refreshed from the final model at the freeze:
-`python -m impact.worked_example`.)*
+*(Final model `monsoon-cnn-ens3`. Reproduce with `python -m impact.worked_example`.)*
