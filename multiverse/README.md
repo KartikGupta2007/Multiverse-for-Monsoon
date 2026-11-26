@@ -102,37 +102,54 @@ The repo scan (stricter than the grader's: dates, data files, runtime imports, r
 ```
 
 ## Run the dashboard
-With the server running:
+The dashboard is a web site (Svelte + three.js) with a small FastAPI backend. It needs Node.js for the build.
+
+**Once (needs internet):** install, bake the static map assets, build the site. From this folder:
+```bash
+uv pip install --python .venv/bin/python -r dashboard/requirements.txt -r bridge/requirements.txt
+.venv/bin/python -m dashboard.bake.photos
+for s in terrain colour boundary clouds kit; do .venv/bin/python -m dashboard.bake.map $s; done   # one stage per process
+.venv/bin/python -m dashboard.bake.city            # optional: needs the city layers (see City extensions)
+(cd dashboard/web && npm ci && npm run build)      # bake first: the build copies the baked files into dist/
+```
+`node_modules/`, `dist/` and the baked files are gitignored; only the commands that rebuild them are committed.
+
+**Run (offline),** in two terminals:
+```bash
+.venv/bin/python serve.py --port 8000                                                   # the model server
+MONSOON_SERVER=http://127.0.0.1:8000 .venv/bin/uvicorn dashboard.server:app --port 8600  # then open http://127.0.0.1:8600
+```
+Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard reaches the model only over HTTP,
+through `dashboard/client.py`. `dashboard/DEMO.md` has the 3-minute demo script.
+
+**Fallback (Streamlit),** with the model server running:
 ```bash
 uv pip install --python .venv/bin/python -r dashboard/requirements.txt
 .venv/bin/streamlit run dashboard/app.py
 ```
-Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard talks to the server only over
-HTTP (`dashboard/client.py`).
 
 The impact thresholds (`impact/params.npz`) are committed. To rebuild them from the training years:
 `.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
 `.venv/bin/python -m impact.sanity`.
 
 ## City extensions (optional)
-The dashboard's **City zoom** tab takes the twin's own rollout down to street level: rain in the Bengaluru cell
+The dashboard's **City zoom** page takes the twin's own rollout down to street level: rain in the Bengaluru cell
 drives a 30 m flood map with the people and buildings exposed, the cell's air temperature drives a city heat map, and
 the twin's winds carry fire smoke (PM2.5 and AQI).
 
 - **Engines.** They live in `bridge/engines/`. They are offline copies of our earlier India Climate Twin engines,
   built in this same hackathon, with no downloaders and no credentials.
-- **Dependencies.** On the dashboard machine only, never for the server:
-  `uv pip install --python .venv/bin/python -r bridge/requirements.txt` (geopandas, rasterio, shapely, pysheds and
-  others).
-- **City data.** The static city layers are not in git: DEM, BBMP drains, lakes, OSM buildings, WorldPop Bengaluru,
-  land cover and MODIS NDVI. Point `MONSOON_CITY_DATA` at a folder that holds `raw/` and `processed/`, or put that
-  folder at `data/` next to `multiverse/` (the default):
-  ```bash
-  export MONSOON_CITY_DATA=/path/to/city_data     # contains raw/ and processed/
-  .venv/bin/streamlit run dashboard/app.py
-  ```
-- **Without the city data,** every other tab works as usual (Timeline Prime, Multiverse, Impact, Science checks);
-  only City zoom needs these layers.
+- **Dependencies.** On the dashboard machine only, never for the server: `bridge/requirements.txt` (geopandas,
+  rasterio, shapely, pysheds and others; included in the install command above).
+- **City data.** The static city layers are not in git: DEM, BBMP drains and wards, lakes, OSM buildings, WorldPop
+  2020 and WorldCover 2021 land cover. They go in `data/city/` (gitignored; the engines read
+  `data/city/processed/blr_layers/`), or point `MONSOON_CITY_DATA` at another folder with the same layout. To
+  rebuild the processed layers from `raw/`:
+  `.venv/bin/python -c "from bridge.engines.land import build_city; build_city('blr')"`.
+- **Only data from before 2022.** Vegetation comes from the land-cover class defaults, and city heat uses literature
+  coefficients (marked rough), so nothing from the 2023–24 test period is used.
+- **Without the city data,** every other page works as usual; only City zoom needs these layers, and it says what is
+  missing.
 
 ## Repo layout
 | Path | What |
@@ -142,7 +159,7 @@ the twin's winds carry fire smoke (PM2.5 and AQI).
 | `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
 | `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected; the vendored engines are in `bridge/engines/` |
-| `dashboard/` | Streamlit dashboard, separate from the server code |
+| `dashboard/` | Web dashboard: Svelte + three.js site (`web/`), FastAPI backend (`server.py`, port 8600), bake scripts (`bake/`); the model is reached only through `client.py` (D11). The Streamlit app (`app.py`) is the fallback |
 | `eval/` | Local grader: rule-picked windows, baselines, metrics |
 | `tools/` | Sandbox test, repo scan, population build script |
 | `extras/` | Population per grid cell (WorldPop 2020) for the people-affected layer |
