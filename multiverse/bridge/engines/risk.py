@@ -3,6 +3,8 @@
 Screening tool: probability comes from perturbing rain amount and duration only,
 not from a full hydraulic ensemble.
 """
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pandas as pd
 
@@ -36,11 +38,16 @@ def ensemble(run_fn, n=30, seed=0, rain_spread=0.2, duration_spread=0.25, **base
 
     rain, dur = base.pop("rain_mm"), base.pop("duration_h")
     rng = np.random.default_rng(seed)
-    hits = total = 0.0
+    draws = []  # the same random draws, in the same order, as one-at-a-time runs
     for _ in range(n):
-        depth = np.asarray(run_fn(rain_mm=rain * rng.uniform(1 - rain_spread, 1 + rain_spread),
-                                  duration_h=dur * rng.uniform(1 - duration_spread, 1 + duration_spread),
-                                  **base), dtype=float)
+        r = rain * rng.uniform(1 - rain_spread, 1 + rain_spread)
+        draws.append((r, dur * rng.uniform(1 - duration_spread, 1 + duration_spread)))
+    # The runs are independent and numpy releases the GIL, so they run on up to 4 threads; results are summed in
+    # draw order, so the output is identical to the sequential loop.
+    with ThreadPoolExecutor(max_workers=min(4, max(n, 1))) as ex:
+        depths = list(ex.map(lambda rd: np.asarray(run_fn(rain_mm=rd[0], duration_h=rd[1], **base), dtype=float), draws))
+    hits = total = 0.0
+    for depth in depths:
         hits = hits + (depth > HOTSPOT_DEPTH_M)
         total = total + depth
     mean = total / n

@@ -76,5 +76,4 @@ MONSOON_SERVER=http://127.0.0.1:8000 .venv/bin/uvicorn dashboard.server:app --po
 | The model server answers on another port | Start terminal 2 with `MONSOON_SERVER=http://127.0.0.1:<port>`. |
 | No internet at the venue | Nothing changes, except the street basemap under the city maps: they say "Street map offline" and draw on a plain ground. |
 | City zoom says the city layers are missing | Unzip the D22 layers to `data/city/processed/blr_layers/` (or set `MONSOON_CITY_DATA`), then restart terminal 2. Every other page works without them. |
-| The web dashboard fails | Until it is removed, the Streamlit app still works: `.venv/bin/streamlit run dashboard/app.py` (http://localhost:8501), same model server. |
 | The laptop fails | Second laptop: clone, `uv venv --python 3.11 .venv`, `uv pip install --python .venv/bin/python -r requirements-dev.txt -r dashboard/requirements.txt -r bridge/requirements.txt`, download the kit data (`team/DATA_REPORT.md` section 1), copy `dashboard/web/dist/` from this laptop (the baked site, no internet needed), then the two commands above. |

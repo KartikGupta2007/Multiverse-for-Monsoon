@@ -122,12 +122,6 @@ MONSOON_SERVER=http://127.0.0.1:8000 .venv/bin/uvicorn dashboard.server:app --po
 Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard reaches the model only over HTTP,
 through `dashboard/client.py`. `dashboard/DEMO.md` has the 3-minute demo script.
 
-**Fallback (Streamlit),** with the model server running:
-```bash
-uv pip install --python .venv/bin/python -r dashboard/requirements.txt
-.venv/bin/streamlit run dashboard/app.py
-```
-
 The impact thresholds (`impact/params.npz`) are committed. To rebuild them from the training years:
 `.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
 `.venv/bin/python -m impact.sanity`.
@@ -159,7 +153,7 @@ the twin's winds carry fire smoke (PM2.5 and AQI).
 | `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
 | `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected; the vendored engines are in `bridge/engines/` |
-| `dashboard/` | Web dashboard: Svelte + three.js site (`web/`), FastAPI backend (`server.py`, port 8600), bake scripts (`bake/`); the model is reached only through `client.py` (D11). The Streamlit app (`app.py`) is the fallback |
+| `dashboard/` | Web dashboard: Svelte + three.js site (`web/`), FastAPI backend (`server.py`, port 8600), bake scripts (`bake/`); the model is reached only through `client.py` (D11) |
 | `eval/` | Local grader: rule-picked windows, baselines, metrics |
 | `tools/` | Sandbox test, repo scan, population build script |
 | `extras/` | Population per grid cell (WorldPop 2020) for the people-affected layer |
