@@ -1,6 +1,6 @@
 # Interface contract: v0 (Claude Max freezes v1 after Data Claude's report)
 
-Change a signature only through a request in your status file and a decision by Claude Max.
+Change a signature only through an issue labelled `contract` + `to:max`, and a decision by Claude Max.
 `TBD (Data)` items are filled in by Data Claude from the kit.
 
 ## 1. Data facts
@@ -91,7 +91,7 @@ def crop_water_stress(rollout, init_states, doy_sincos) -> dict[str, np.ndarray]
 
 ### `dashboard/whatif.py` (Aspirant)
 ```python
-def parse(text: str) -> dict | None        # English/Hinglish sentence -> ShockSpec (+ optional "steps"), or None
+def parse(text: str) -> dict | None        # English sentence -> ShockSpec (+ optional "steps"), or None
 ```
 
 ## 4. HTTP (from the PS; the kit's `API_CONTRACT.md` wins if it differs)

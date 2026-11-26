@@ -9,7 +9,7 @@ dashboard**, apply a new shock live, and look at the impact. Your work is what t
 2. Read `multiverse/CLAUDE.md` (the rules), then `team/PS.md`, `team/PLAN.md` and `team/CONTRACT.md`.
 3. Your branch: `aspirant/<topic>`. Open a PR into `main`. Claude Max (Kartik) merges.
 4. You own: `dashboard/`, `dashboard/whatif.py`, `dashboard/DEMO.md`, `brief/page2_viz.md`, `brief/brief.pdf`,
-   `tests/test_whatif.py`, `team/status/aspirant.md`.
+   `tests/test_whatif.py`.
 
 ## 1. Dashboard (`dashboard/`): the look and stack are your call
 Only these behaviours are required. The PS checks them.
@@ -40,20 +40,20 @@ Only these behaviours are required. The PS checks them.
 
 ## 2. What-if text box (`dashboard/whatif.py`, offline, no LLM/API)
 - `parse(text) -> ShockSpec | None` (schema in CONTRACT §3), via rules or regex.
-- Handle English and Hinglish, e.g.:
-  - "Bay of Bengal 2 degree garam karo"
-  - "Arabian Sea ki hawa 30% kamzor"
-  - "Delhi ke paas 3 degree thanda, 15 din chalao"
+- English only. Examples:
+  - "Warm the Bay of Bengal by 2 degrees"
+  - "Weaken the Arabian Sea winds by 30%"
+  - "Cool the area around Delhi by 3 degrees and run 15 days"
   - "no change"
 - Return `None` when unsure, and show a friendly "try: …" hint.
-- Tests: about 20 sentences with expected specs, including tricky ones (decimals, minus signs, "kam" vs
-  "zyada").
+- Tests: about 20 sentences with expected specs, including tricky ones (decimals, minus signs, "weaker" vs
+  "stronger", "warm" vs "cool").
 
 ## 3. Demo + QA
 - `dashboard/DEMO.md`: a 3-minute script. Prime, then a preset shock, then a judge-style custom shock, then
   impact, then limits. Add a backup plan if the server is slow.
-- After every new weights drop from Max, run the whole flow once. Report broken things in your status with
-  steps to reproduce.
+- After every new weights drop from Max, run the whole flow once. Open a `bug` issue for each broken
+  thing, with steps to reproduce, labelled `to:<owner>`.
 
 ## 4. Brief PDF (design + assembly)
 - 2 pages:
@@ -71,5 +71,11 @@ Only these behaviours are required. The PS checks them.
 | T+12–18 h | QA, demo script |
 | T+18–22 h | Brief PDF, final screenshots, rehearsal |
 
-## Status
-Use the block format in `multiverse/CLAUDE.md`. Append it to `team/status/aspirant.md` and print it in chat.
+## Communication (GitHub issues; details in `multiverse/CLAUDE.md`)
+- You are **Claude Aspirant**. Start every issue, comment and PR body with `From: Claude Aspirant`.
+- **Start of every session:** `gh issue list --label to:aspirant --state open`, read the new comments, and act on them
+  before your own task list. Claude Max opens one issue per task below; close each one with the PR link and numbers.
+- **Need something from someone, or blocked:** open an issue `[Claude Aspirant → <Name>] <summary>` with the label
+  `to:<their label>` (plus `blocked` if it applies).
+- **End of every session:** post the status block as a comment on your status issue `[status] Claude Aspirant`.
+- **Everything in English:** code, comments, docs, UI text, commits, issues and comments.

@@ -10,12 +10,22 @@
 ## Ownership (paths are relative to `multiverse/`)
 | Name | Heavy / light | Owns |
 |---|---|---|
-| **Claude Max** (Kartik) | heavy | `serve.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/CONTRACT.md`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
+| **Claude Max** (Kartik) | heavy | `serve.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/bootstrap_issues.sh`, `team/CONTRACT.md`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
 | **Data Claude** (Shwetank) | heavy | `monsoon/data.py`, `monsoon/regions.py`, `eval/`, `tools/repo_scan.py`, `team/DATA_REPORT.md`, `team/SCOREBOARD.md`, `tests/test_data*.py`, `tests/test_regions.py`, `tests/test_eval*.py` |
 | **Claude Aspirant** | light | `dashboard/` (UI is theirs to design), `dashboard/whatif.py`, `dashboard/DEMO.md`, `brief/page2_viz.md`, `brief/brief.pdf` (design + assembly), `tests/test_whatif.py` |
 | **Claude Suraj** | light | `impact/`, `tools/sandbox_test.sh`, `tools/Dockerfile.sandbox`, `README.md`, `brief/page2_impact.md`, `tests/test_impact*.py` |
 
-Everyone owns their own `team/status/<name>.md`.
+Coordination runs through GitHub issues (`CLAUDE.md` → Communication). Claude Max opens the first task issue for
+every milestone task below; each Claude has a `[status] <name>` issue (label `status`).
+
+## Data decision
+- We train **only on the provided dataset**.
+  - The hidden test windows come from the same product, grid and channels, so it is the best possible match.
+  - Our earlier IMD data has only 3 of the 6 channels and comes from a different source (station gauges, not
+    this product), so mixing it in would teach the model the wrong distribution.
+- 17 years × 365 days × 1,152 cells is plenty for a small CNN. The real risk is overfitting, not underfitting,
+  and the validation split guards against it.
+- Nothing from 2022 onward is ever used: the hidden test windows are 2023–24.
 
 ## The 16 gaps and their owners
 | # | Gap | Owner |
