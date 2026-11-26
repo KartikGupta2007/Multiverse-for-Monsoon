@@ -5,7 +5,7 @@
 - smoke:      fires (lat, lon, hectares, fuel) carried by the twin's own 10 m winds -> PM2.5 and CPCB AQI.
 Dashboard side only. Never reachable from serve.py or any file that contains the simulate route (D11).
 The engines are vendored in bridge/engines (D12). Static city layers (DEM, drains, buildings, population) come
-from MONSOON_CITY_DATA or data/ at the repo root, never from git.
+from data/city/processed/blr_layers (shipped in git, D26) or MONSOON_CITY_DATA.
 """
 
 from functools import lru_cache

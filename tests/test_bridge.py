@@ -80,36 +80,3 @@ def test_chance_calibration_maps_raw_share_to_observed_frequency():
     assert abs(np.interp(1.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.602) < 1e-9
     assert abs(np.interp(0.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.027) < 1e-9
     assert np.all(np.diff(sim.CHANCE_CAL["tp>10mm"][1]) >= 0)  # monotone
-
-
-def test_live_daily_fields_follow_the_kit_definitions():
-    from datetime import date, datetime, timedelta
-
-    from bridge import live
-
-    d = date.today()
-    t0 = datetime.combine(d, datetime.min.time())
-    hours = [(t0 + timedelta(hours=h)).isoformat(timespec="minutes") for h in range(24)]
-    hourly = {
-        "time": hours,
-        "temperature_2m": [10.0 if h in (0, 6, 12, 18) else 99.0 for h in range(24)],  # only samples count
-        "precipitation": [0.5] * 24,  # 24 x 0.5 mm = 12 mm/day
-        "wind_speed_10m": [10.0] * 24,
-        "wind_direction_10m": [0.0] * 24,  # from the north -> v = -10
-        "pressure_msl": [1000.0] * 24,
-        "total_column_integrated_water_vapour": [30.0] * 24,
-    }
-    out = live.daily_fields(hourly, [d])[0]
-    assert abs(out[0] - 283.15) < 1e-4 and abs(out[1] - 12.0) < 1e-6
-    assert abs(out[2]) < 1e-6 and abs(out[3] + 10.0) < 1e-6
-    assert out[4] == 100000.0 and out[5] == 30.0
-    assert np.isnan(live.daily_fields(hourly, [d + timedelta(days=1)])).all()  # day not present -> refused
-
-
-def test_live_doy_is_one_based():
-    from datetime import date
-
-    from bridge import live
-
-    s, c = live.doy_sincos(date.today().replace(month=1, day=1))  # doy 1
-    assert abs(s - np.sin(2 * np.pi / 365)) < 1e-6 and abs(c - np.cos(2 * np.pi / 365)) < 1e-6

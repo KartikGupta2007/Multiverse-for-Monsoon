@@ -1,0 +1,1 @@
+var e=[64,4,102,40],t=Math.cos(22*Math.PI/180),n={w:(e[2]-e[0])*t/10,h:(e[3]-e[1])/10},r=.17,i=(e,n)=>[(e-83)*t/10,(22-n)/10],a=(e,n)=>[83+e*10/t,22-n*10],o=(t,n)=>[(t-e[0])/(e[2]-e[0]),(e[3]-n)/(e[3]-e[1])],s={w:36,h:32,lon0:65.5,lat0:6.5,step:1};export{n as a,i as c,r as i,s as n,a as o,t as r,o as s,e as t};
