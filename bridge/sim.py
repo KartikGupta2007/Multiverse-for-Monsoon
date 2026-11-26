@@ -123,6 +123,14 @@ def ensemble(
 POPULATION = Path(__file__).resolve().parent.parent / "extras" / "population_1deg.npz"  # Data Claude, issue #40
 
 
+def people_expected(chance: np.ndarray, people: np.ndarray | None = None) -> np.ndarray:
+    """chance [steps, 32, 36] (0-1) -> expected people under the event per day: the sum of each cell's people times
+    its chance. Matches the chance map beside it (one run alone would not)."""
+    if people is None:
+        people = np.load(POPULATION)["people"]
+    return (np.asarray(chance, float) * np.asarray(people, float)[None]).sum(axis=(1, 2))
+
+
 def people_affected(flags: np.ndarray, people: np.ndarray | None = None) -> dict:
     """flags [steps, 32, 36] (bool, e.g. heatwave or heavy rain per cell and day) -> people under the flag.
 

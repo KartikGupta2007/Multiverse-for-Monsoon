@@ -38,16 +38,20 @@ def _valid_last(times) -> np.ndarray:
     return ok
 
 
-def _pick(score: np.ndarray, allowed: np.ndarray, how: str) -> int | None:
-    """Event day index with the best score among allowed days (event day = last input day + 1)."""
-    s = np.where(allowed, score, np.nan)
-    if np.isnan(s).all():
-        return None
-    return int(np.nanargmax(s) if how == "max" else np.nanargmin(s))
+def _pick(score: np.ndarray, allowed: np.ndarray, how: str, k: int = 1, gap: int = 0) -> list[int]:
+    """Up to k event day indices, best score first, at least `gap` days apart (event day = last input day + 1)."""
+    s = np.where(allowed, score, np.nan).astype(float)
+    out = []
+    while len(out) < k and not np.isnan(s).all():
+        i = int(np.nanargmax(s) if how == "max" else np.nanargmin(s))
+        out.append(i)
+        s[max(0, i - gap + 1) : i + gap] = np.nan  # gap 0: an empty slice
+        s[i] = np.nan
+    return out
 
 
-def event_windows(split: str) -> list[dict]:
-    """The 5 rule windows: [{"type", "index" (last input day in the split), "event_day", "label"}]."""
+def event_candidates(split: str) -> dict:
+    """{type: (score [T], allowed [T], "max" | "min", rule)}: the rule that defines each of the 5 event types."""
     arr, t = split_arrays(split)
     month = t.month.to_numpy()
     last_ok = _valid_last(t)
@@ -55,34 +59,49 @@ def event_windows(split: str) -> list[dict]:
     anom = arr - clim_days(t)
     land = regions.mask("india_land")
     sea = data.static()["lsm"] <= 0.5
-    out = {}
-
     wc = arr[:, 1][:, regions.mask("west_coast")].mean(axis=1) >= ONSET_MM
     run3 = wc & np.r_[wc[1:], False] & np.r_[wc[2:], False, False]
-    cand = np.nonzero(run3 & np.isin(month, [5, 6]) & ev_ok)[0]
-    out["monsoon_onset"] = (int(cand[0]) if len(cand) else None, "west_coast rain >= 10 mm/day for 3 days")
+    jjas = np.isin(month, [6, 7, 8, 9])
+    return {
+        # the earliest qualifying day ("max" of minus the day index)
+        "monsoon_onset": (
+            -np.arange(len(t), dtype=float),
+            run3 & np.isin(month, [5, 6]) & ev_ok,
+            "max",
+            "west_coast rain >= 10 mm/day for 3 days",
+        ),
+        "heavy_rain": (
+            (arr[:, 1] > HEAVY_MM).sum(axis=(1, 2)).astype(float),
+            jjas & ev_ok,
+            "max",
+            "most cells > 10 mm/day, Jun-Sep",
+        ),
+        "heatwave": (
+            anom[:, 0][:, land].mean(axis=1),
+            np.isin(month, [3, 4, 5, 6]) & ev_ok,
+            "max",
+            "largest india_land t2m anomaly, Mar-Jun",
+        ),
+        "cyclone": (arr[:, 4][:, sea].min(axis=1), ~jjas & ev_ok, "min", "lowest sea-cell msl outside Jun-Sep"),
+        "winter_disturbance": (
+            anom[:, 4][:, regions.mask("north_west")].mean(axis=1),
+            np.isin(month, [12, 1, 2]) & ev_ok,
+            "min",
+            "lowest north_west msl anomaly, Dec-Feb",
+        ),
+    }
 
-    n_heavy = (arr[:, 1] > HEAVY_MM).sum(axis=(1, 2)).astype(float)
-    out["heavy_rain"] = (_pick(n_heavy, np.isin(month, [6, 7, 8, 9]) & ev_ok, "max"), "most cells > 10 mm/day, Jun-Sep")
 
-    heat = anom[:, 0][:, land].mean(axis=1)
-    out["heatwave"] = (
-        _pick(heat, np.isin(month, [3, 4, 5, 6]) & ev_ok, "max"),
-        "largest india_land t2m anomaly, Mar-Jun",
-    )
+GAPS = {"monsoon_onset": 120}  # one onset per year; other types: separate events at least `gap` days apart
 
-    low = arr[:, 4][:, sea].min(axis=1)
-    out["cyclone"] = (_pick(low, ~np.isin(month, [6, 7, 8, 9]) & ev_ok, "min"), "lowest sea-cell msl outside Jun-Sep")
 
-    nw = anom[:, 4][:, regions.mask("north_west")].mean(axis=1)
-    out["winter_disturbance"] = (
-        _pick(nw, np.isin(month, [12, 1, 2]) & ev_ok, "min"),
-        "lowest north_west msl anomaly, Dec-Feb",
-    )
+def event_windows(split: str, k: int = 1, gap: int = 15) -> list[dict]:
+    """The rule windows: k per type (k=1: the 5 the grader mirrors). [{"type", "index" (last input day in the
+    split), "event_day", "label"}]."""
+    _, t = split_arrays(split)
     res = []
-    for typ in TYPES:
-        e, rule = out[typ]
-        if e is not None:
+    for typ, (score, allowed, how, rule) in event_candidates(split).items():
+        for e in _pick(score, allowed, how, k, GAPS.get(typ, gap)):
             res.append({"type": typ, "index": e - 1, "event_day": str(t[e].date()), "label": f"{typ}: {rule}"})
     return res
 

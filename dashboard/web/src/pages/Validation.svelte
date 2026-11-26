@@ -86,7 +86,6 @@
       <h2>Not validated</h2>
     </div>
     <ul class="pts">
-      <li><b>Live runs.</b> A run from today has no observed future to score against, so the truth check is hidden for it.</li>
       <li><b>Impact rules.</b> Heat stress, heavy rain and crop water stress are screening rules with thresholds from the training years, not fitted to losses or yields.</li>
       <li><b>Storm factor.</b> The knob that turns 1° cell rain into a city storm is a rough downscaling choice, not a fitted model.</li>
     </ul>

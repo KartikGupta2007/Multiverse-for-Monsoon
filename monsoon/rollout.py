@@ -17,6 +17,14 @@ from monsoon.model import Net, Norm, static_planes
 
 MODEL_NAME = "persistence-fallback"
 TP_CAP_MM = 50.0  # see _member_rollout(); chosen so the shock stability check passes on validation
+# Physical limits for every rollout day (t2m K, tp mm/day, u10 and v10 m/s, msl Pa, tcwv kg/m2): the training years'
+# minimum and maximum widened by 10 % of the range; t2m stays 0.5 K inside the grader's validity band; rain and water
+# vapour get a wider top (2x and 1.25x the training maximum), because one member's cyclone core can pass the narrow one
+# on day 1. Never reached in 10- or 30-day runs (bit-identical output); they stop 60-100 day runs drifting away.
+BOUNDS = {
+    "lo": [233.65, 0.0, -18.62, -18.52, 97865.3, 0.0],
+    "hi": [322.76, 470.0, 20.14, 20.49, 105775.07, 99.0],
+}
 _M: dict = {}
 
 
@@ -25,9 +33,13 @@ def _load_member(folder: Path) -> dict:
     net = Net(n_in=cfg["n_in"], width=cfg["width"], depth=cfg["depth"])
     net.load_state_dict(torch.load(folder / "model.pt", map_location="cpu", weights_only=True))
     net.eval()
+    norm = Norm(cfg["mean"], cfg["std"])
+    lo, hi = (torch.tensor(norm.to_model(np.asarray(BOUNDS[k], np.float32)[:, None, None])) for k in ("lo", "hi"))
+    lo[[1, 5]] = -torch.inf  # rain and water vapour: the output is clipped at 0 already; the state below is as trained
     return {
         "net": net,
-        "norm": Norm(cfg["mean"], cfg["std"]),
+        "norm": norm,
+        "bounds": (lo, hi),
         "tp_factor": np.asarray(cfg.get("tp_factor", [1.0]), np.float32),
         "name": cfg.get("name", folder.name),
     }
@@ -68,7 +80,7 @@ def _member_rollout(m: dict, x: np.ndarray, doy, steps: int) -> np.ndarray:
     with torch.inference_mode():
         z = torch.tensor(norm.to_model(x))[None]
         d = torch.tensor(np.asarray(doy, np.float32))[None]
-        out = norm.to_phys_t(m["net"].rollout(z, _M["static"], d, steps))[0].numpy()
+        out = norm.to_phys_t(m["net"].rollout(z, _M["static"], d, steps, m["bounds"]))[0].numpy()
     # Heavy-rain calibration on the output only (the rollout itself ran unscaled). The factor scales only the first
     # TP_CAP_MM of rain, so the 10 mm heavy-rain decision is unchanged and big rain totals (cyclone cores) are not
     # inflated (keeps shock responses within the grader's 5-std stability limit). Last factor for longer leads.

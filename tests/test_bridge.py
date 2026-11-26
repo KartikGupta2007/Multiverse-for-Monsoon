@@ -80,3 +80,9 @@ def test_chance_calibration_maps_raw_share_to_observed_frequency():
     assert abs(np.interp(1.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.602) < 1e-9
     assert abs(np.interp(0.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.027) < 1e-9
     assert np.all(np.diff(sim.CHANCE_CAL["tp>10mm"][1]) >= 0)  # monotone
+
+
+def test_people_expected_is_people_times_chance():
+    chance = np.array([[[0.5, 0.0], [1.0, 0.2]]])
+    people = np.array([[10.0, 20.0], [30.0, 40.0]])
+    assert sim.people_expected(chance, people).tolist() == [43.0]  # 0.5*10 + 0*20 + 1*30 + 0.2*40, by hand

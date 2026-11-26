@@ -555,8 +555,7 @@ def chance(r: Run):
 
     date, steps, spec = resolve(r)
     cp, cm = _chance(date, steps, "null"), _chance(date, steps, json.dumps(spec, sort_keys=True))
-    pp = sim.people_affected(cp["members"][0][:, 1] > 10.0)["per_day"]
-    pm = sim.people_affected(cm["members"][0][:, 1] > 10.0)["per_day"]
+    pp, pm = sim.people_expected(cp["chance"]), sim.people_expected(cm["chance"])  # same chance as the maps
     return {
         "prime": b64(cp["chance"]),
         "multi": b64(cm["chance"]),

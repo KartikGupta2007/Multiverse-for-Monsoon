@@ -76,12 +76,15 @@ class Net(nn.Module):
             z = z + self.act(blk(z))
         return states[:, -1] + self.out(z)
 
-    def rollout(self, states, static, doy, steps: int) -> torch.Tensor:
-        """Autoregressive rollout in model space -> [B, steps, 6, H, W]. doy advances by one day per step."""
+    def rollout(self, states, static, doy, steps: int, bounds=None) -> torch.Tensor:
+        """Autoregressive rollout in model space -> [B, steps, 6, H, W]. doy advances by one day per step.
+        bounds: optional (lo, hi) [6, 1, 1] in model space; each day is clamped to them before it is fed back."""
         outs, ang = [], torch.atan2(doy[:, 0], doy[:, 1])
         for _ in range(steps):
             ang = ang + 2 * math.pi / 365.0
             nxt = self.forward(states, static, torch.stack([torch.sin(ang), torch.cos(ang)], dim=1))
+            if bounds is not None:
+                nxt = torch.clamp(nxt, bounds[0], bounds[1])
             outs.append(nxt)
             states = torch.cat([states[:, 1:], nxt[:, None]], dim=1)
         return torch.stack(outs, dim=1)
