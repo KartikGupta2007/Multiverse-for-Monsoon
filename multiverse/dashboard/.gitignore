@@ -1,0 +1,5 @@
+web/node_modules/
+web/dist/
+web/public/geo/
+web/public/photos/
+__pycache__/
