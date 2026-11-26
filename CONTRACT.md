@@ -23,6 +23,8 @@ build_cube(start=1990, end=2024) -> Path            # raw IMD (imdlib layout) ->
 load_cube() -> xr.Dataset                            # dims (time, lat, lon); vars rain, tmax, tmin
 load_state(date: str, days: int = 7) -> xr.Dataset   # last `days` days ending at `date` (inclusive)
 land_mask() -> xr.DataArray[bool]                    # (lat, lon) cells with IMD rain data
+load_imerg(date: str) -> xr.DataArray                # NASA IMERG rain (mm) on the national grid for IMD day `date`
+                                                     # (reads IMERG UTC day date-1: IMD day ends 08:30 IST)
 ```
 
 ### `twin.national.baselines`
