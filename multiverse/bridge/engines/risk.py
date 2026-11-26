@@ -6,20 +6,20 @@ not from a full hydraulic ensemble.
 import numpy as np
 import pandas as pd
 
-# Asset type -> action (Hinglish). Keys are lower-case OSM/BBMP asset types.
+# Asset type -> suggested action. Keys are lower-case OSM/BBMP asset types.
 ACTIONS = {
-    "underpass": "Band karo, traffic divert karo",
-    "drain": "Safai + pump lagao",
-    "naala": "Safai + pump lagao",
-    "substation": "Pehle se shutdown plan, sandbags",
-    "hospital": "Access route khula rakho, backup power",
-    "school": "Chhutti / shelter ready",
+    "underpass": "Close it, divert traffic",
+    "drain": "Clear debris, deploy pumps",
+    "naala": "Clear debris, deploy pumps",  # data value: the BBMP asset type for a storm-water drain
+    "substation": "Prepare a planned shutdown, sandbags",
+    "hospital": "Keep the access route open, backup power",
+    "school": "Close school / ready as shelter",
     "residential": "Evacuation alert",  # assets layer lists low-lying residential / basti
     "basti": "Evacuation alert",
     "road": "Traffic advisory",
-    "industrial": "Chemical storage secure karo",
+    "industrial": "Secure chemical storage",
 }
-DEFAULT_ACTION = "Nazar rakho, local team alert"
+DEFAULT_ACTION = "Monitor, alert the local team"
 
 
 def severity(prob: float) -> str:

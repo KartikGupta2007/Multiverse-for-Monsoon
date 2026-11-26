@@ -317,7 +317,7 @@ def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = 
             hit = layers.lakes[names.str.contains(q, regex=False)]
             hit = hit.loc[[hit.to_crs(32643).area.idxmax()]] if len(hit) else hit
         if len(hit):
-            return hit.geometry.union_all(), f"jheel '{hit['name'].iloc[0]}'"
+            return hit.geometry.union_all(), f"lake '{hit['name'].iloc[0]}'"
     b = _boundaries()
     if len(b):
         cols = [c for c in b.columns if c != "geometry" and not pd.api.types.is_numeric_dtype(b[c])]
@@ -326,7 +326,7 @@ def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = 
             if len(hit):
                 return hit.geometry.union_all(), f"boundary '{hit[c].iloc[0]}'"
     if layers is not None:
-        for gdf, what, buf in [(layers.lakes, "jheel", 0), (layers.assets, "asset", 0.001), (layers.drains, "naala", 0.0002)]:
+        for gdf, what, buf in [(layers.lakes, "lake", 0), (layers.assets, "asset", 0.001), (layers.drains, "drain", 0.0002)]:
             if len(gdf) and "name" in gdf:
                 hit = gdf[gdf["name"].astype(str).str.lower().str.contains(q, regex=False)]
                 if len(hit):
@@ -335,7 +335,7 @@ def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = 
     for key, names in REGION_ALIASES.items():
         if any(n in q for n in names):
             from shapely.geometry import box
-            return box(*config.BBOX[key]), f"region bbox '{key}' (rough — official boundary file se behtar hoga)"
+            return box(*config.BBOX[key]), f"region bbox '{key}' (rough; an official boundary file would be better)"
     return None, None
 
 
@@ -364,9 +364,9 @@ def _find(gdf, edit, what):
     elif edit.get("geom") is not None:
         sel = gdf[gdf.intersects(_geom(edit["geom"]))]
     else:
-        raise ValueError(f"{what}: id, name ya geom chahiye")
+        raise ValueError(f"{what}: needs an id, a name or a geometry")
     if sel.empty:
-        raise ValueError(f"{what} nahi mila: {edit.get('id') or edit.get('name') or 'polygon'}")
+        raise ValueError(f"{what} not found: {edit.get('id') or edit.get('name') or 'polygon'}")
     return sel.index
 
 
@@ -380,7 +380,7 @@ def _scale_drains(L: Layers, idx, factor) -> list[str]:
     w0 = L.drains.loc[idx, "width_m"].copy()
     L.drains.loc[idx, "width_m"] = w0 * factor
     for i, (did, c0) in zip(idx, cap0.items()):
-        name = L.drains.loc[i, "name"] or f"Naala #{did}"
+        name = L.drains.loc[i, "name"] or f"Drain #{did}"
         notes.append(f"{name}: width {w0[i]:.1f} → {w0[i] * factor:.1f} m, "
                      f"capacity {c0:.0f} → {c0 * factor:.0f} m³/s")
     return notes
@@ -397,37 +397,37 @@ def _build(L: Layers, e) -> list[str]:
         row = L.lakes[L.lakes["id"] == lid].iloc[0]
         lost = covered.sum() * L.cell_area_m2 * row["storage_depth_m"]
         L.lake_id[covered] = 0
-        notes.append(f"Jheel '{row['name']}' ke upar: {_ha(L, covered):.1f} ha bhara, storage −{lost:,.0f} m³ "
-                     f"(ye paani ab aas-paas phailega)")
+        notes.append(f"Built over lake '{row['name']}': {_ha(L, covered):.1f} ha filled, storage −{lost:,.0f} m³ "
+                     f"(this water now spreads to the surroundings)")
     hit = L.drains[L.drains.intersects(_geom(e["geom"]))]
     for did, name in zip(hit["id"], hit["name"]):  # only the stretch under the footprint loses capacity
         L.drain_cuts.append({"id": int(did), "geom": _geom(e["geom"]), "factor": 1 - ENCROACH_DRAIN_FRAC})
-        notes.append(f"Naale ke upar construction: {name or f'Naala #{did}'} — footprint ke neeche capacity "
+        notes.append(f"Construction over a drain: {name or f'Drain #{did}'} — capacity under the footprint "
                      f"{100 * (1 - ENCROACH_DRAIN_FRAC):.0f}%")
     veg = m & (L.ndvi > 0.4)
     if veg.any():
-        notes.append(f"Hariyali hategi: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}")
+        notes.append(f"Greenery removed: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}")
     if len(notes) == 1:
-        notes.append("Khuli zameen: sirf apna runoff aur garmi badhegi")
+        notes.append("Open land: only its own runoff and heat increase")
     _set_cover(L, m, BUILT, *BUILD_KIND[kind])
     if kind == "factory":
         c = _geom(e["geom"]).centroid
         L.sources.append({"lon": c.x, "lat": c.y, "pm25_kg_h": float(e.get("pm25_kg_h", 5.0)), "start_h": 0,
                           "label": "factory"})  # no duration_h: smoke.run emits it for the whole run
-        notes.append(f"Factory emission source: {e.get('pm25_kg_h', 5.0)} kg PM2.5/ghanta (smoke engine mein)")
+        notes.append(f"Factory emission source: {e.get('pm25_kg_h', 5.0)} kg PM2.5/hour (smoke engine)")
     return notes
 
 
 def _remove_lake(L: Layers, e) -> list[str]:
     notes = []
-    for i in _find(L.lakes, e, "Jheel"):
+    for i in _find(L.lakes, e, "Lake"):
         row = L.lakes.loc[i]
         m = L.lake_id == row["id"]
         lost = m.sum() * L.cell_area_m2 * row["storage_depth_m"]
         L.lake_id[m] = 0
         _set_cover(L, m, BUILT, *BUILD_KIND["residential"])
-        notes.append(f"Jheel '{row['name']}' hatayi ({_ha(L, m):.1f} ha): storage −{lost:,.0f} m³, "
-                     f"zameen ab concrete (CN ~98)")
+        notes.append(f"Lake '{row['name']}' removed ({_ha(L, m):.1f} ha): storage −{lost:,.0f} m³, "
+                     f"the ground is now concrete (CN ~98)")
     return notes
 
 
@@ -438,18 +438,18 @@ def _plant_trees(L: Layers, e) -> list[str]:
     open_land = m & dry & (L.lulc != BUILT)
     L.lulc[open_land] = TREE
     L.ndvi[m & dry] = np.clip(L.ndvi[m & dry] + add, -1, 0.9)  # street trees on built cells, nothing on water
-    return [f"Ped lagaye: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (khuli zameen {_ha(L, open_land):.1f} ha → jungle, CN ~70)"]
+    return [f"Trees planted: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (open land {_ha(L, open_land):.1f} ha → woodland, CN ~70)"]
 
 
 def _burn(L: Layers, e) -> list[str]:
     m = _mask(L, e["geom"])
     L.burned[m] = True
     L.ndvi[m] = np.minimum(L.ndvi[m], 0.1)
-    return [f"Aag: {_ha(L, m):.1f} ha jala — NDVI ~0.1, CN +{BURN_CN_ADD} (monsoon mein zyada runoff)"]
+    return [f"Fire: {_ha(L, m):.1f} ha burned — NDVI ~0.1, CN +{BURN_CN_ADD} (more runoff in the monsoon)"]
 
 
 def apply_edits(layers: Layers, edits: list[dict]) -> tuple[Layers, list[str]]:
-    """Return an edited deep copy + Hinglish notes. Never mutates the input."""
+    """Return an edited deep copy + English notes. Never mutates the input."""
     L = copy.deepcopy(layers)
     notes: list[str] = []
     for e in edits:
@@ -457,14 +457,14 @@ def apply_edits(layers: Layers, edits: list[dict]) -> tuple[Layers, list[str]]:
         if t == "add_impervious":
             m = _mask(L, e.get("geom"))
             L.imperv[m] = L.imperv[m] + e["pct"] / 100 * (1 - L.imperv[m])
-            notes.append(f"Concrete badha: {e['pct']}% of remaining open ground ({_ha(L, m):.0f} ha area)")
+            notes.append(f"More concrete: {e['pct']}% of remaining open ground ({_ha(L, m):.0f} ha area)")
         elif t == "build":
             notes += _build(L, e)
         elif t == "remove_lake":
             notes += _remove_lake(L, e)
         elif t in ("narrow_drain", "widen_drain"):
             sign = -1 if t == "narrow_drain" else 1
-            notes += _scale_drains(L, _find(L.drains, e, "Naala"), 1 + sign * e["pct"] / 100)
+            notes += _scale_drains(L, _find(L.drains, e, "Drain"), 1 + sign * e["pct"] / 100)
         elif t == "plant_trees":
             notes += _plant_trees(L, e)
         elif t == "burn":
