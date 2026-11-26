@@ -126,7 +126,8 @@ uv pip install --python .venv/bin/python -r dashboard/requirements.txt -r bridge
 .venv/bin/python serve.py --port 8000                                                   # the model server
 MONSOON_SERVER=http://127.0.0.1:8000 .venv/bin/uvicorn dashboard.server:app --port 8600  # then open http://127.0.0.1:8600
 ```
-Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard reaches the model only over HTTP,
+Every forecast map comes from a live `/simulate` call. Only the landing page's introduction (the Bengaluru storm block)
+was computed once in advance, and it says so. The dashboard reaches the model only over HTTP,
 through `dashboard/client.py`. `dashboard/DEMO.md` has the 3-minute demo script, and `FEATURES.md` describes every
 page.
 
@@ -136,7 +137,7 @@ of rain over 3 days", `bridge/scenario_text.py` through `POST /api/scenario/pars
 back as a question; they never guess.
 
 **Only to change the web code** (needs Node.js): `(cd dashboard/web && npm ci && npm run build)` rebuilds `dist/`
-(Claude Max rebuilds and commits it when he merges a web change, D26). The map images and photos in `public/` were
+(Claude Max rebuilds and commits it when merging a web change, D26). The map images and photos in `public/` were
 made once by `dashboard/bake/` (photos, map stages, city), which needs internet; there is no need to run it again.
 
 The impact thresholds (`impact/params.npz`) are committed. To rebuild them from the training years:
