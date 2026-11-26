@@ -62,6 +62,18 @@ def test_bad_input_422(client, bad):
     assert client.post("/simulate", json=bad).status_code == 422
 
 
+def test_b64_input_matches_lists(client):
+    import base64
+    enc = lambda a: {"b64": base64.b64encode(np.ascontiguousarray(a, "<f4").tobytes()).decode(), "shape": list(a.shape)}
+    p = np.zeros((6, 32, 36), np.float32)
+    p[0, 5, 5] = 3.0
+    lists = client.post("/simulate", json=_req(4, p)).json()["rollout"]
+    b64 = client.post("/simulate", json={**_req(4), "init_states": enc(_init()), "perturbation": enc(p)}).json()["rollout"]
+    assert lists == b64
+    bad = {**_req(4), "init_states": {"b64": enc(_init())["b64"], "shape": [3, 6, 32, 35]}}
+    assert client.post("/simulate", json=bad).status_code == 422
+
+
 def test_nan_rejected(client):
     body = _req()
     body["init_states"][0][0][0][0] = float("nan")

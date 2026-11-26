@@ -6,3 +6,4 @@ scipy
 netCDF4
 pytest
 httpx
+requests

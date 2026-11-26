@@ -62,3 +62,24 @@ Stage 1 gate: beat "repeat yesterday" at day 4 on validation, valid output on al
   anything it prints`.
 
 Act on what it prints (issues addressed to you first), then continue your task.
+
+## D10: Contract v1 frozen (from #29)
+- Grid: 1° cells, lat 6.5–37.5 ascending, lon 65.5–100.5 ascending.
+- `doy_sincos` is 1-based, matching kit `contract.doy_sincos`.
+- Heavy rain = tp > 10 mm/day (the grader's CSI threshold).
+- Shocks and masks: `bay_of_bengal` / `arabian_sea` are exactly the kit boxes. Defaults equal the grader's shocks
+  (warm_bay +3 K with tcwv +15 %, weak_arabian_wind × 0.6).
+- The local grader uses the kit's climatology function on training years only.
+- The model normalises with training-year statistics. `stats.json` covers all years, so the model does not use it.
+- Region boxes as proposed in #29.
+
+## D11: Route isolation for the repo scan (from #35)
+- Only `serve.py`, `dashboard/client.py` and `eval/client.py` contain the simulate route string.
+- The two clients import no local modules.
+- No dashboard file other than `client.py` writes the route.
+- `bridge/`, `impact/` and plotting code must never be reachable from a file that contains the route.
+
+## D12: Submission root is `multiverse/`
+The public submission repo is built from `multiverse/` as its root, never from the WEATHER root (D8).
+- Code that `bridge/` needs from `../twin` is copied into `bridge/` at that point, offline engines only.
+- That copy never includes the weather downloaders (`twin/met.py`, `twin/national/data.py`).
