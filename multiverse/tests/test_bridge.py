@@ -43,3 +43,19 @@ def test_ensemble_member0_is_the_plain_run_and_chance_is_a_share():
     assert (r["members"][:, :, 1] >= 0).all()
     r2 = sim.ensemble(fake, init, [0.0, 1.0], 2, n=4, seed=1)
     assert np.array_equal(r["members"], r2["members"])  # deterministic for a seed
+
+
+def test_city_cell_and_lake_fill():
+    from bridge import city
+    assert city.cell_of(12.97, 77.59) == (6, 12)  # LAT[6] = 12.5, LON[12] = 77.5
+    series = np.array([30.0, 40.0, 30.0, 90.0, 0.0])  # 3 input days, then forecast days 1-2
+    assert abs(city.lake_fill(series, 1) - 100.0 / 150.0) < 1e-9  # before day 1: 30 + 40 + 30 mm
+    assert city.lake_fill(series, 2) == 1.0                         # 190 mm >= 150 mm -> full
+
+
+def test_hourly_wind_holds_daily_values():
+    from bridge import city
+    roll = np.zeros((2, 6, 32, 36), np.float32)
+    roll[0, 2], roll[1, 2] = 3.0, -1.0
+    w = city._hourly_wind(roll, 1, 30)
+    assert w.sizes["time"] == 31 and float(w.u10[23, 0, 0]) == 3.0 and float(w.u10[24, 0, 0]) == -1.0
