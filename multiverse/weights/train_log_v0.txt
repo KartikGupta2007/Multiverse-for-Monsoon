@@ -1,0 +1,25 @@
+device mps; params 0.52 M; val windows 720
+K=1 ep 1/12 loss 0.1045 val ss_persist d1 0.137 d4 0.133 d8 0.096 (33s)
+K=1 ep 2/12 loss 0.0879 val ss_persist d1 0.161 d4 0.062 d8 -0.049 (29s)
+K=1 ep 3/12 loss 0.0822 val ss_persist d1 0.168 d4 0.082 d8 -0.044 (32s)
+K=1 ep 4/12 loss 0.0778 val ss_persist d1 0.182 d4 0.065 d8 -0.050 (32s)
+K=1 ep 5/12 loss 0.0732 val ss_persist d1 0.216 d4 0.050 d8 -0.145 (30s)
+K=1 ep 6/12 loss 0.0693 val ss_persist d1 0.253 d4 0.165 d8 0.076 (29s)
+K=1 ep 7/12 loss 0.0657 val ss_persist d1 0.257 d4 0.168 d8 0.116 (30s)
+K=1 ep 8/12 loss 0.0629 val ss_persist d1 0.288 d4 0.213 d8 0.168 (34s)
+K=1 ep 9/12 loss 0.0597 val ss_persist d1 0.295 d4 0.195 d8 0.111 (39s)
+K=1 ep 10/12 loss 0.0566 val ss_persist d1 0.313 d4 0.232 d8 0.177 (35s)
+K=1 ep 11/12 loss 0.0542 val ss_persist d1 0.322 d4 0.251 d8 0.216 (32s)
+K=1 ep 12/12 loss 0.0527 val ss_persist d1 0.323 d4 0.256 d8 0.222 (30s)
+stage K=1 done; best val mean ss_persist 0.267
+K=4 ep 1/4 loss 0.1286 val ss_persist d1 0.296 d4 0.244 d8 0.217 (120s)
+K=4 ep 2/4 loss 0.1316 val ss_persist d1 0.286 d4 0.223 d8 0.188 (105s)
+K=4 ep 3/4 loss 0.1255 val ss_persist d1 0.303 d4 0.271 d8 0.257 (111s)
+K=4 ep 4/4 loss 0.1185 val ss_persist d1 0.306 d4 0.277 d8 0.264 (104s)
+stage K=4 done; best val mean ss_persist 0.282
+K=8 ep 1/4 loss 0.1607 val ss_persist d1 0.290 d4 0.258 d8 0.244 (187s)
+K=8 ep 2/4 loss 0.1654 val ss_persist d1 0.284 d4 0.255 d8 0.249 (199s)
+K=8 ep 3/4 loss 0.1589 val ss_persist d1 0.292 d4 0.270 d8 0.266 (186s)
+K=8 ep 4/4 loss 0.1518 val ss_persist d1 0.293 d4 0.275 d8 0.274 (183s)
+stage K=8 done; best val mean ss_persist 0.281
+saved /tmp/claude-501/runs/v0/model.pt
