@@ -186,7 +186,8 @@ def report(res: dict, model: str, commit: str) -> str:
 def _commit() -> str:
     try:
         c = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--", "."], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", ".", ":!team/SCOREBOARD.md"],
+                               capture_output=True, text=True, cwd=ROOT).stdout.strip()
         return c + ("-dirty" if dirty else "")
     except OSError:
         return "unknown"
