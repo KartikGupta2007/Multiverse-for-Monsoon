@@ -6,7 +6,7 @@ Candidates, applied to the rollout's tp after the run (never fed back into the m
   identity  no change
   factor    tp * a_k for each lead k; a_k picked on val (grid) to maximise the CSI skill at that lead
   qmap      per lead, the model's tp quantiles on train-year forecasts mapped onto the observed train-year quantiles
-Ranked by the grader's two forecast parts: 30 * clip(mean SS / 0.12) + 15 * clip(mean CSI skill / 0.10).
+Ranked by the grader parts tp touches: 30 * clip(mean SS / 0.12) + 15 * clip(mean CSI skill / 0.10) + anti-blur (10).
 """
 import argparse
 import json
@@ -26,9 +26,10 @@ _W = lat_weights()[:, None]
 
 
 def collect(sim, split: str, stride: int) -> dict:
-    """tp of model / truth / persistence / climatology [N, 10, 32, 36] + each window's SS on the other 5 channels."""
+    """tp of model / truth / persistence / climatology [N, 10, 32, 36], each window's SS on the other 5 channels and
+    its day-8 variance ratios [6] (the tp entry is recomputed after calibration)."""
     _, t = W.split_arrays(split)
-    out = {k: [] for k in ("pred", "true", "pers", "clim", "ss_other")}
+    out = {k: [] for k in ("pred", "true", "pers", "clim", "ss_other", "var_ratio")}
     for i in np.nonzero(W._valid_last(t))[0][::stride]:
         init, doy, truth, tt = W.window_arrays(split, int(i))
         pred = np.asarray(sim(init, doy, W.N_OUT, None), np.float32)
@@ -37,6 +38,7 @@ def collect(sim, split: str, stride: int) -> dict:
         for k, a in (("pred", pred), ("true", truth), ("pers", pers), ("clim", clim)):
             out[k].append(a[:, 1])
         out["ss_other"].append(np.delete(ss, 1))
+        out["var_ratio"].append(S.variance_ratio(pred[7], truth[7]))
     return {k: np.stack(v) for k, v in out.items()}
 
 
@@ -55,8 +57,12 @@ def score(d: dict, tp: np.ndarray) -> dict:
     by_lead = [S.csi_skill(S.csi(tp[:, k], d["true"][:, k]), S.csi(d["pers"][:, k], d["true"][:, k]),
                            S.csi(d["clim"][:, k], d["true"][:, k])) for k in LI]
     fp = S.forecast_points(ss, cs)
+    vr = d["var_ratio"].copy()
+    vr[:, 1] = tp[:, 7].reshape(len(tp), -1).var(axis=1) / d["true"][:, 7].reshape(len(tp), -1).var(axis=1)
+    blur = S.anti_blur_points(vr)
     return {"csi_skill_lead": by_lead, **{k: fp[k] for k in ("mean_ss", "mean_csi_skill", "rmse_pts", "csi_pts")},
-            "points": fp["rmse_pts"] + fp["csi_pts"]}
+            "tp_var_ratio_d8": float(np.nanmean(vr[:, 1])), "blur_pts": blur,
+            "points": fp["rmse_pts"] + fp["csi_pts"] + blur}
 
 
 def fit_factor(d: dict) -> list[float]:
@@ -101,15 +107,15 @@ def main(argv=None) -> int:
     base = score(val, val["pred"])
     print(f"## Rain calibration: `{model}`, {len(val['pred'])} val windows (stride {a.stride}), "
           f"qmap fit on {len(tr['pred'])} train windows\n")
-    print("| Candidate | CSI skill d1 | d4 | d8 | Mean CSI skill | Mean SS | ΔSS | RMSE pts | CSI pts | Total /45 |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| Candidate | CSI skill d1 | d4 | d8 | Mean CSI skill | Mean SS | ΔSS | tp var ratio d8 | RMSE pts | CSI pts | Blur pts | Total /55 |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     res = {}
     for name, (tp, params) in cands.items():
         s = score(val, tp)
         res[name] = {**s, "params": params}
         print(f"| {name} | " + " | ".join(f"{x:.3f}" for x in s["csi_skill_lead"]) +
               f" | {s['mean_csi_skill']:.3f} | {s['mean_ss']:.4f} | {s['mean_ss'] - base['mean_ss']:+.4f} | "
-              f"{s['rmse_pts']:.1f} | {s['csi_pts']:.1f} | {s['points']:.1f} |")
+              f"{s['tp_var_ratio_d8']:.2f} | {s['rmse_pts']:.1f} | {s['csi_pts']:.1f} | {s['blur_pts']:.1f} | {s['points']:.1f} |")
     print(f"\nfactor per lead 1..10: {fac}")
     pick = max(res, key=lambda k: res[k]["points"])
     print(f"Pick (most grader points on val): **{pick}**"
