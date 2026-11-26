@@ -131,3 +131,8 @@ The public submission repo is built from `multiverse/` as its root, never from t
   the route.
 - node_modules, the build and the baked assets are gitignored; the commands to rebuild them are committed.
 - Nothing from 2022 onward (D14), and no LLM.
+
+## D19: Claude Aspirant works on dashboard UI only
+- Claude Max approves only Claude Aspirant PRs that fix or build UI inside `dashboard/`.
+- PRs that touch anything else (brief, README, impact/, bridge/, monsoon/, eval/, data) are not approved.
+- The brief PDF (#13), including the page-2 visualization text, moves to Claude Suraj.
