@@ -88,3 +88,14 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Small per-cell statistics from the training years (t2m p95 and soil-water means per month, about 110 kB).
 - Not a time series and not used by the forecast.
 - Committed so the dashboard works on a clean clone. It is rebuilt with `python -m impact.build_params`.
+
+## D14: Extra data for the extensions, inside the PS time frame
+- The core model still uses only the kit data (D2).
+- The extensions (`bridge/`, `impact/`, dashboard) may use extra data:
+  - static layers (population, DEM, buildings, land cover);
+  - time-varying data (weather or observations), but only from **2005–2021**, the PS window.
+- Nothing from 2022 onward is used anywhere, so the hidden 2023–24 test stays clean.
+- Our earlier engine validations used 2022 and 2024 events (Bengaluru Sept 2022 flood, Uttarakhand 2024 smoke).
+  The brief may cite them only as prior checks of the engines. New demos and replays use 2005–2021 events, for
+  example the Bengaluru floods of 2017.
+- Kit source: https://github.com/OfficialAbhinavSingh/yug-monsoon-kit (release v1.0.0).
