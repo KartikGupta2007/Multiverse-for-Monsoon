@@ -36,6 +36,9 @@ From `multiverse/`, two terminals:
 - **"Shock somewhere odd"** Custom shock: any of the 6 channels, any centre, radius 1–8°, any amplitude
   inside the slider range. The text box handles cities, `18N 88E`, `lat 20 lon 85`, km or degrees.
 - **"Longer runs?"** Days to simulate goes to 30. Rain never goes negative: the metric on the Prime tab shows it.
+- **"What does it mean for a city?"** **City zoom** tab: type *Add 60 mm of rain over Bengaluru*, turn on the city
+  engines (about a minute the first time), and the same Multiverse run floods Bengaluru's streets while Prime stays
+  dry. Needs the India Climate Twin packages and city data (Kartik's laptop).
 - **"What if the text box does not understand?"** It says so and shows example sentences. It never guesses.
 
 ## Backup plan
