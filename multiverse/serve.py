@@ -4,6 +4,8 @@ Usage: python serve.py --port 8000
 Offline, CPU only. Reads only weights/. The model is loaded before the server starts listening.
 """
 import argparse
+import base64
+import binascii
 import math
 import time
 
@@ -24,10 +26,17 @@ def _bad(msg: str) -> JSONResponse:
 
 
 def _array(value, shape, name):
+    """Nested lists (the canonical wire format) or the kit's tolerated {"b64", "shape"} little-endian float32 form."""
     try:
-        a = np.asarray(value, dtype=np.float32)
-    except (TypeError, ValueError):
-        raise ValueError(f"{name}: not a numeric nested list")
+        if isinstance(value, dict):
+            raw = base64.b64decode(value["b64"], validate=True)
+            if list(value["shape"]) != list(shape) or len(raw) != 4 * int(np.prod(shape)):
+                raise ValueError(f"{name}: b64 shape/length mismatch, expected {list(shape)}")
+            a = np.frombuffer(raw, dtype="<f4").reshape(shape).astype(np.float32)
+        else:
+            a = np.asarray(value, dtype=np.float32)
+    except (TypeError, KeyError, binascii.Error):
+        raise ValueError(f"{name}: not a numeric nested list or b64 array")
     if a.shape != shape:
         raise ValueError(f"{name}: shape {list(a.shape)}, expected {list(shape)}")
     if not np.isfinite(a).all():

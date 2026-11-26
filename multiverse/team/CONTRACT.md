@@ -1,18 +1,23 @@
-# Interface contract: v0 (Claude Max freezes v1 after Data Claude's report)
+# Interface contract: v1 (frozen by Claude Max; values from #29 / team/DATA_REPORT.md)
 
 Change a signature only through an issue labelled `contract` + `to:max`, and a decision by Claude Max.
-`TBD (Data)` items are filled in by Data Claude from the kit.
 
 ## 1. Data facts
 | Item | Value |
 |---|---|
 | Files | `data/india_climate_train.nc`, `data/stats.json` (gitignored); kit docs in `team/kit/` |
 | Years | 2005–2021, daily |
-| Grid | 32 lat × 36 lon. Coordinates, spacing, orientation: **TBD (Data)** |
+| Grid | 32 lat × 36 lon, 1.0°. lat 6.5…37.5 ascending (row 0 = south); lon 65.5…100.5 ascending (col 0 = west). Arrays `[..., lat, lon]` |
+| File layout | variable `data` (time, channel, lat, lon) float32 + `static` (static_channel, lat, lon); `monsoon.data.load()` splits channels |
 | Channels (fixed order) | 0 `t2m` K · 1 `tp` mm/day · 2 `u10` m/s · 3 `v10` m/s · 4 `msl` Pa · 5 `tcwv` kg/m² |
 | Static | `land_sea_mask`, `orography_m`. Shipped as `weights/static.npz` with keys `lsm`, `orog`, float32 [32, 36] |
-| `doy_sincos` | Order, formula (365 or 365.25; day 0 or day 1): **TBD (Data)**. Always for the **last** input day |
-| `stats.json` | Keys, meaning, years covered: **TBD (Data)** |
+| `doy_sincos` | `[sin(2π·doy/365), cos(2π·doy/365)]`, doy **1-based** (Jan 1 = 1), for the **last** input day (kit `contract.doy_sincos`) |
+| `stats.json` | `channels`, `mean[6]`, `std[6]` over 2005–2021 (all splits). **The model normalises with training-year statistics only** (ours); `eval/` uses `stats.json` std where the grader does |
+| Missing / NaN | none (6209 days, no NaN); tp already ≥ 0 |
+| Physical range (train p0.1 / p99.9) | t2m 248.5/310.7 K · tp 0/71.6 mm · u10 −7.9/12.0 · v10 −7.8/9.2 m/s · msl 99420/103600 Pa · tcwv 0.5/71.8 kg/m² |
+| Heavy rain (grader) | CSI at **tp > 10 mm/day**, all 1152 cells, leads 1/4/8 |
+| Shocks (grader) | `warm_ocean`: t2m +3 K and tcwv +15 % on box lat 8–20, lon 82–94 (every cell). `monsoon_stall`: u10, v10 × 0.6 on box lat 8–20, lon 65–75 |
+| Scoring (kit `scoring.py`) | full RMSE points at mean skill 0.12 vs the better baseline; full CSI points at skill 0.10; day-8 spatial variance must stay within 40–250 % of truth per channel; a shock needs ≥ 60 % of day-1 response energy within 3 cells of its box |
 | Splits | train 2005–2017 · val 2018–2019 · test 2020–2021 |
 
 ## 2. Layout (inside `multiverse/`)
@@ -68,8 +73,8 @@ def shock(spec: dict, state: np.ndarray) -> np.ndarray   # float32 [6, 32, 36] p
 ```
 **ShockSpec** (also used by the dashboard's what-if box):
 ```json
-{"name": "warm_bay", "dK": 2.0}
-{"name": "weak_arabian_wind", "factor": 0.7}
+{"name": "warm_bay", "dK": 3.0}            # kit box; tcwv +5 %/K (= grader's +15 % at 3 K)
+{"name": "weak_arabian_wind", "factor": 0.6}  # kit box
 {"name": "zero"}
 {"name": "custom", "channel": "t2m", "lat": 20.0, "lon": 88.0, "radius_deg": 3.0, "amplitude": 2.0}
 ```
@@ -111,11 +116,7 @@ def smoke(rollout, fires: list[dict], day: int) -> dict         # fires = [{"lat
   → `{"rollout": [steps,6,32,36], "inference_ms": float}`.
 - Bind to `0.0.0.0` with a `--port` argument. 10 steps in < 5 s on 4 cores. 6 GB RAM. Read-only repo; write only to `/tmp`.
 
-## 5. Open items (Data fills these in M0)
-- [ ] Grid coordinates and orientation
-- [ ] `doy_sincos` convention
-- [ ] `stats.json` contents and years
-- [ ] Missing days and NaN cells
-- [ ] Physical range per channel (training p0.1 / p99.9)
-- [ ] Heavy-rain thresholds that make sense on this grid (cell-days per year at 20 / 50 / 64.5 mm; wet-day p95 / p99)
-- [ ] Validator command and what it checks
+## 5. Route isolation (repo scan)
+The grader scans every `.py` that mentions the simulate route, plus everything it imports, as inference code.
+Only `serve.py`, `dashboard/client.py` and `eval/client.py` may contain the route string. The two clients import
+no local modules (only standard library, `requests`, `numpy`).
