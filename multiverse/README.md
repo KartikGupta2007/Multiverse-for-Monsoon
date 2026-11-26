@@ -1,0 +1,123 @@
+# Multiverse of Monsoon
+
+A fast digital twin of India's daily weather. From 3 days of state (temperature, rain, wind, pressure, moisture) on a
+32 × 36 one-degree grid, it rolls the weather forward day by day ("Timeline Prime"), and replays it with a local shock
+such as a warmer Bay of Bengal or a weaker Arabian Sea wind ("Multiverse").
+
+Everything runs offline on a CPU. The impact layers (heat stress, heavy rain, crop water stress) and the dashboard run
+on the live output of our own `/simulate`.
+
+## Install
+Python 3.11 and [uv](https://docs.astral.sh/uv/). From this folder:
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+.venv/bin/pytest -q                      # all tests should pass
+```
+On Windows the venv's programs are in `.venv\Scripts\` instead of `.venv/bin/`.
+
+`requirements.txt` is the runtime (server) set: only libraries the grader's sandbox provides. `requirements-dev.txt`
+adds what training, evaluation and the tests need.
+
+## Get the data
+The provided dataset (`india_climate_train.nc`, 2005–2021 daily, plus `stats.json`) comes from the kit's release page
+and goes into `data/` (gitignored, never committed):
+```bash
+mkdir -p data
+gh release download v1.0.0 --repo OfficialAbhinavSingh/yug-monsoon-kit --dir data
+(cd data && sha256sum -c --ignore-missing SHA256SUMS.txt)    # macOS: shasum -a 256 -c ...
+```
+Without `gh`, download `india_climate_train.nc`, `stats.json` and `SHA256SUMS.txt` from
+https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/tag/v1.0.0 into `data/`.
+
+Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. Every statistic, threshold and
+normalisation comes from the training years only; nothing from 2022 onward is used.
+
+## Train
+```bash
+.venv/bin/python -m monsoon.train            # writes weights/model.pt and weights/model.json
+```
+Options: `--width 96 --depth 8 --epochs 12,4,4 --rollouts 1,4,8`. Training is in stages: one-step training, then
+rollout fine-tuning with gradients through several steps, so errors do not drift. The validation years pick the
+checkpoint. The trained weights are committed in `weights/`, so you can skip this step.
+
+## Run the server
+```bash
+.venv/bin/python serve.py --port 8000        # listens on 0.0.0.0
+```
+- `POST /health` returns `{"status": "ready", "model_name": ...}` once the model is loaded.
+- `POST /simulate` takes `{"init_states": [3,6,32,36], "doy_sincos": [2], "steps": n, "perturbation": [6,32,36] | null}`
+  and returns `{"rollout": [steps,6,32,36], "inference_ms": ...}`.
+- Channels in order: t2m (K), tp (mm/day), u10 (m/s), v10 (m/s), msl (Pa), tcwv (kg/m²). Always physical units.
+
+## Run the validator
+The kit's schema validator (in `team/kit/`), with the server running:
+```bash
+PYTHONPATH=team/kit .venv/bin/python -m monsoon_r1.schema_validator http://localhost:8000
+```
+To score the model against "repeat yesterday" and climatology on the validation years (our local grader, built on the
+kit's scoring code; the points are our estimate):
+```bash
+.venv/bin/python -m eval.run --target http://localhost:8000 --split val
+```
+
+## Run the sandbox test
+Runs `serve.py` in a Docker box like the grader's (no network, read-only repo, write only to `/tmp`, 6 GB RAM,
+4 CPUs, only the allowed libraries) and checks it:
+```bash
+bash tools/sandbox_test.sh
+```
+It reports the time to `/health` (limit 120 s), the kit validator, the median and max time of 10-step requests (limit
+5 s), a 30-step rollout (shape, no NaN/Inf, rain ≥ 0), that a zero shock equals no shock, that the same request
+gives the same answer twice, and the peak RAM. The requests use a real 3-day window from `data/`. Without Docker the
+same checks run on a plain local server and are marked "NOT sandboxed".
+
+The repo scan (stricter than the grader's: dates, data files, runtime imports, route isolation):
+```bash
+.venv/bin/python tools/repo_scan.py
+```
+
+## Run the dashboard
+With the server running:
+```bash
+uv pip install --python .venv/bin/python -r dashboard/requirements.txt
+.venv/bin/streamlit run dashboard/app.py
+```
+Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard talks to the server only over
+HTTP (`dashboard/client.py`).
+
+The impact thresholds (`impact/params.npz`) are committed. To rebuild them from the training years:
+`.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
+`.venv/bin/python -m impact.sanity`.
+
+## Repo layout
+| Path | What |
+|---|---|
+| `serve.py` | HTTP server for the grader (`/health`, `/simulate`) |
+| `monsoon/` | The core: `rollout.py` (the one entry point), `model.py`, `train.py`, `data.py` (loader, training side only), `regions.py` (masks and shocks) |
+| `weights/` | Trained weights and the two static fields (`static.npz`: land-sea mask, orography) |
+| `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
+| `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected |
+| `dashboard/` | Streamlit dashboard, separate from the server code |
+| `eval/` | Local grader: rule-picked windows, baselines, metrics |
+| `tools/` | Sandbox test, repo scan, population build script |
+| `extras/` | Population per grid cell (WorldPop 2020) for the people-affected layer |
+| `tests/` | Unit tests (tiny hand-made arrays only) |
+| `team/` | Problem statement, plan, interface contract, decision log, the kit's docs and validator |
+
+## Limits
+- **Coarse grid.** One-degree cells (about 110 km). A cell's rain is an area mean, much smoother than a rain gauge;
+  cities, valleys and coasts are not resolved.
+- **Daily means only.** No daily maximum or minimum temperature, so afternoon heat peaks are underestimated.
+- **The impact modules are screening models, not full physics.**
+  - Heat: a heatwave is a daily mean above the cell's training-years 95th percentile for that time of year (and
+    above 25 °C). The humid-heat index is Steadman's apparent temperature, with the dew point estimated from the
+    water-vapour column (Reitan 1963), not measured at the surface.
+  - Heavy rain: fixed thresholds (10, 20, 50, 64.5 mm/day and a 100 mm 3-day total) on cell means.
+  - Crop water stress: one soil-water bucket per land cell with a fixed capacity, a temperature-only evaporation
+    estimate (Hargreaves with a fixed diurnal range) and one crop coefficient. No soil types, irrigation or crop
+    calendar.
+  - Every rough constant sits in one dict per module (`HEAT`, `RAIN`, `CROP`), with a note on where to calibrate it.
+- **Learned model.** Skill falls with lead time; rare extremes (cyclones, record rain) are hard to forecast; a shock
+  far outside the training range may give unrealistic answers.
+- **Data period.** Trained on 2005–2017 only; trends after that are not in the training data.
