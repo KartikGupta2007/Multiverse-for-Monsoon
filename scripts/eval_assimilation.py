@@ -61,7 +61,7 @@ def cases(model, days):
 def score(cs, sb, so, L):
     before, after = [], []
     for _, xb, y, truth in cs:
-        xa = oi_gridded(xb, y, sb, so, L)
+        xa = oi_gridded(xb, y, sb, so, L, floor=0.0)  # rain cannot be negative
         m = np.isfinite(truth.values) & np.isfinite(xb.values)
         before.append(np.abs(xb.values - truth.values)[m].mean())
         after.append(np.abs(xa.values - truth.values)[m].mean())

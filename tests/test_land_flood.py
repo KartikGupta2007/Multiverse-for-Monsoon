@@ -187,3 +187,17 @@ def test_rain_on_city_interpolates_to_grid(layers):
     r = outlook.rain_on_city(da, layers)
     assert r.shape == layers.shape
     np.testing.assert_allclose(r[0, 0], (77.5 + 0.5 / 3600) * 10, rtol=1e-5)  # linear in lon
+
+
+def test_lake_fill_from_antecedent(layers, monkeypatch):
+    import pandas as pd
+    import xarray as xr
+    from twin import outlook
+    from twin.national import data
+    t = pd.date_range("2022-08-26", "2022-09-04")
+    ds = xr.Dataset({"rain": (("time", "lat", "lon"), np.full((10, 3, 3), 20.0))},
+                    coords={"time": t, "lat": [12.75, 13.0, 13.25], "lon": [77.25, 77.5, 77.75]})
+    monkeypatch.setattr(data, "load_period", lambda s, e: ds)
+    assert outlook.lake_fill_from_antecedent("2022-09-04", layers) == 1.0   # 200 mm >= 150 mm
+    monkeypatch.setattr(data, "load_period", lambda s, e: ds * 0.3)
+    assert outlook.lake_fill_from_antecedent("2022-09-04", layers) == pytest.approx(60 / 150)
