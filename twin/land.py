@@ -17,6 +17,7 @@ from affine import Affine
 from rasterio import features
 from rasterio.enums import Resampling
 from rasterio.warp import reproject
+import shapely
 from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 
@@ -45,7 +46,11 @@ BUILD_KIND = {  # imperv, ndvi, albedo
 }
 # rough: drain section when OSM has no width tag: width m, depth m, velocity m/s
 DRAIN_DEFAULT = {"river": (15, 3.0, 1.5), "canal": (8, 2.5, 1.5), "drain": (6, 2.0, 1.5),
-                 "stream": (4, 1.5, 1.2), "ditch": (2, 1.0, 1.0)}
+                 "stream": (4, 1.5, 1.2), "ditch": (2, 1.0, 1.0),
+                 # BBMP storm-water drain classes (rough: typical rajakaluve sections, no widths in the KSRSAC map)
+                 "primary": (10, 3.0, 1.5), "secondary": (5, 2.0, 1.5), "tertiary": (2.5, 1.2, 1.2)}
+SWD_KML = "opencity_storm_drains_blr_2022.kml"
+WARDS_KML = "opencity_wards_blr_2023.kml"
 LAKE_STORAGE_DEPTH_M = 1.5  # rough: free storage above normal water level
 ENCROACH_DRAIN_FRAC = 0.5   # rough: a building across a drain blocks half its width
 
@@ -191,6 +196,20 @@ def build_city(city: str = "blr"):
         "velocity_ms": [DRAIN_DEFAULT[k][2] for k in kinds],
         "width_source": ["osm" if np.isfinite(w) else "default" for w in widths],
     }, geometry=ww.geometry.values, crs="EPSG:4326")
+    swd_path = config.RAW / "opencity" / SWD_KML
+    if swd_path.exists():  # BBMP storm-water drains (rajakaluve): the real city drain network
+        swd = gpd.read_file(swd_path).to_crs("EPSG:4326")
+        swd = swd[swd.geometry.type.isin(["LineString", "MultiLineString"])]
+        k = swd["Type"].astype(str).str.strip().str.lower()
+        k = k.where(k.isin(["primary", "secondary", "tertiary"]), "tertiary")
+        drains = pd.concat([drains, gpd.GeoDataFrame({
+            "id": np.arange(len(drains) + 1, len(drains) + len(swd) + 1),
+            "name": ("BBMP " + k.str.title() + " SWD").values,
+            "kind": k.values,
+            "width_m": [DRAIN_DEFAULT[x][0] for x in k], "depth_m": [DRAIN_DEFAULT[x][1] for x in k],
+            "velocity_ms": [DRAIN_DEFAULT[x][2] for x in k], "width_source": "bbmp_class_default",
+        }, geometry=shapely.force_2d(swd.geometry.values), crs="EPSG:4326")], ignore_index=True)
+        meta["drains_source"] = "osm_waterways + bbmp_swd_2022"
 
     assets = _assets_from_osm(gpd.read_file(osm, layer="assets").to_crs("EPSG:4326"))
 
@@ -241,6 +260,11 @@ def _boundaries():
                     frames.append(gpd.read_file(p).to_crs("EPSG:4326"))
                 except Exception:  # unreadable file: skip, other sources still resolve
                     continue
+        wards = config.RAW / "opencity" / WARDS_KML
+        if wards.exists():
+            w = gpd.read_file(wards).to_crs("EPSG:4326")
+            frames.append(gpd.GeoDataFrame({"name": w["name_en"].astype(str).str.strip()}, geometry=w.geometry.values,
+                                           crs="EPSG:4326"))
         _BOUNDARIES = pd.concat(frames, ignore_index=True) if frames else gpd.GeoDataFrame(geometry=[])
     return _BOUNDARIES
 
@@ -248,24 +272,26 @@ def _boundaries():
 def resolve_place(name: str, layers: "Layers | None" = None):
     """Place name -> (shapely geometry, source text) or (None, None).
 
-    Order: city lakes / assets / drains -> official boundary files -> region bbox aliases.
+    Order: exact ward/boundary name -> city lakes / assets / drains (substring) -> region bbox aliases.
+    Area edits (build, plant trees, burn) want the ward polygon, not a hospital that shares its name.
     """
     q = str(name).strip().lower()
     if not q:
         return None, None
+    b = _boundaries()
+    if len(b):
+        cols = [c for c in b.columns if c != "geometry" and not pd.api.types.is_numeric_dtype(b[c])]
+        for c in cols:
+            hit = b[b[c].astype(str).str.strip().str.lower() == q]
+            if len(hit):
+                return hit.geometry.union_all(), f"boundary '{hit[c].iloc[0]}'"
     if layers is not None:
         for gdf, what, buf in [(layers.lakes, "jheel", 0), (layers.assets, "asset", 0.001), (layers.drains, "naala", 0.0002)]:
             if len(gdf) and "name" in gdf:
                 hit = gdf[gdf["name"].astype(str).str.lower().str.contains(q, regex=False)]
                 if len(hit):
-                    return hit.geometry.buffer(buf).union_all() if buf else hit.geometry.union_all(), f"{what} '{hit['name'].iloc[0]}'"
-    b = _boundaries()
-    if len(b):
-        cols = [c for c in b.columns if c != "geometry" and b[c].dtype == object]
-        for c in cols:
-            hit = b[b[c].astype(str).str.lower() == q]
-            if len(hit):
-                return hit.geometry.union_all(), f"boundary '{hit[c].iloc[0]}'"
+                    geom = hit.geometry.buffer(buf).union_all() if buf else hit.geometry.union_all()
+                    return geom, f"{what} '{hit['name'].iloc[0]}'"
     for key, names in REGION_ALIASES.items():
         if any(n in q for n in names):
             from shapely.geometry import box

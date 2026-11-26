@@ -73,7 +73,10 @@ def test_prepare_hand(layers):
     assert 1 in h.drain_units
 
 
-def test_flood_responds_to_decisions(layers):
+def test_flood_responds_to_decisions(layers, monkeypatch):
+    # pin engine constants: this checks the direction of each decision's effect, not the city calibration
+    monkeypatch.setattr(flood, "CAPACITY_FACTOR", 1.0)
+    monkeypatch.setattr(flood, "FLOODPLAIN_STAGE_M", 10.0)
     hydro = flood.prepare(layers, cache=False)
     vol = lambda L, rain=150, dur=3: flood.run(L, hydro, rain, dur).sum()
     assert vol(layers, rain=0) == 0

@@ -8,6 +8,7 @@ Edits (see CONTRACT.md):
 import copy
 import json
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -376,7 +377,14 @@ def compare(run_a, run_b) -> dict:
 
 # ---------------- natural language -> edits (LLM translates only) ----------------
 
-MODEL = "claude-opus-5-5"
+# Model routing (cost): a one-change sentence goes to Haiku; several changes, long text, or a Haiku answer that
+# fails validation goes to Opus. Typical cost per call: Haiku ~$0.001, Opus ~$0.02-0.04.
+MODEL_SIMPLE = "claude-haiku-5-5"
+MODEL_COMPLEX = "claude-opus-5-5"
+MODEL = MODEL_COMPLEX  # kept for callers that read it
+_JOINERS = re.compile(r"\b(aur|and|phir|then|saath|plus|also|bhi|agar|if|jab|when|but|lekin)\b|[,;]", re.IGNORECASE)
+# rejections that mean "ask the user", not "the model misread": no escalation for these
+_ASK_USER = ("geom missing", "kaunsa?", "model nahi karta")
 
 
 def _null(s):
@@ -454,32 +462,58 @@ def _drop_nulls(d):
     return out
 
 
+def is_complex(text: str) -> bool:
+    """Several clauses or long text -> the bigger model straight away."""
+    return len(text) > 160 or len(_JOINERS.findall(text)) >= 2
+
+
+def _ask(client, model, text):
+    """One structured-output call. Returns parsed edit dicts, or None if the model refused / ran out / broke JSON."""
+    kw = dict(model=model, max_tokens=16000, system=SYSTEM, messages=[{"role": "user", "content": text}],
+              output_config={"effort": "low" if model == MODEL_SIMPLE else "medium",
+                             "format": {"type": "json_schema", "schema": EDIT_SCHEMA}})
+    if model == MODEL_COMPLEX:  # server-side refusal fallback exists for Opus; Haiku escalates to Opus instead
+        resp = client.beta.messages.create(**kw, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    else:
+        resp = client.messages.create(**kw)
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        return None
+    try:
+        raw = json.loads(next(b.text for b in resp.content if b.type == "text"))["edits"]
+    except (StopIteration, json.JSONDecodeError, KeyError, TypeError):
+        return None
+    edits = [_drop_nulls(e) for e in raw]
+    for e in edits:
+        if e.get("target") == "land":
+            e.pop("target")
+    return edits
+
+
 def parse_text(text) -> list[dict]:
     """Natural language -> edits via Claude (structured output), then validate.
 
-    Returns valid edits plus rejected ones marked {"rejected": reason, ...} so the UI can show
-    them and ask (e.g. for a missing polygon). Re-run validate() after the user fills gaps.
+    Routing: simple sentence -> Haiku (low effort); complex sentence, or Haiku result that is empty /
+    unparseable / rejected for a reason other than "ask the user" -> Opus. parse_text.last_model says which ran.
+    Returns valid edits plus rejected ones marked {"rejected": reason, ...} so the UI can show them and ask.
     """
     import anthropic
 
     from twin.config import env
 
     client = anthropic.Anthropic(api_key=env("ANTHROPIC_API_KEY"))
-    resp = client.beta.messages.create(
-        model=MODEL,
-        max_tokens=16000,
-        system=SYSTEM,
-        messages=[{"role": "user", "content": text}],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": EDIT_SCHEMA}},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    if resp.stop_reason in ("refusal", "max_tokens"):
-        raise RuntimeError(f"LLM parse failed (stop_reason={resp.stop_reason}); sliders/map use karo")
-    raw = json.loads(next(b.text for b in resp.content if b.type == "text"))["edits"]
-    edits = [_drop_nulls(e) for e in raw]
-    for e in edits:
-        if e.get("target") == "land":
-            e.pop("target")
+    model = MODEL_COMPLEX if is_complex(text) else MODEL_SIMPLE
+    edits = _ask(client, model, text)
+    if model == MODEL_SIMPLE:
+        ok, rejected = validate(edits or [])
+        misread = [r for _, r in rejected if not any(a in r for a in _ASK_USER)]
+        if not edits or misread:
+            model = MODEL_COMPLEX
+            edits = _ask(client, model, text)
+    parse_text.last_model = model
+    if edits is None:
+        raise RuntimeError("LLM parse failed (refusal ya adhoora jawab); sliders/map use karo")
     ok, rejected = validate(edits)
     return ok + [{**e, "rejected": reason} for e, reason in rejected]
+
+
+parse_text.last_model = None

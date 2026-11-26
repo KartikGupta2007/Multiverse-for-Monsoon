@@ -23,7 +23,8 @@ HOTSPOT_DEPTH_M = 0.3
 STREAM_MIN_AREA_M2 = 0.25e6   # rough: cells draining ≥ 0.25 km² count as channels (plus all OSM drains)
 UNIT_TILE_M = 1000            # shortcut: reaches = channel cells grouped by 1 km tiles; upgrade to true reach segmentation
 DEFAULT_CAPACITY = 3 * 1.5 * 1.2  # rough: small natural channel (3 m × 1.5 m × 1.2 m/s) where OSM has no drain
-FLOODPLAIN_STAGE_M = 2.0  # rough: a reach ponds water up to this level above its channel, the rest flows on downstream
+CAPACITY_FACTOR = 0.5  # calibrated (rough): Sept 2022 hindcast vs BBMP flood spots, silted drains carry ~half design flow
+FLOODPLAIN_STAGE_M = 1.0  # calibrated (rough), Sept 2022 hindcast: a reach ponds water up to this level above its channel, the rest flows on downstream
 
 
 @dataclass
@@ -224,7 +225,7 @@ def run(layers, hydro: Hydro, rain_mm, duration_h: float) -> np.ndarray:
     q = np.broadcast_to(q, layers.shape)
     v_in = np.bincount(hydro.unit[valid], weights=(q[valid] / 1000.0) * A, minlength=hydro.n_units)
     storage = np.bincount(hydro.unit[valid], weights=layers.lake_storage_depth()[valid] * A, minlength=hydro.n_units)
-    drained = unit_capacity(layers, hydro) * duration_h * 3600.0
+    drained = unit_capacity(layers, hydro) * CAPACITY_FACTOR * duration_h * 3600.0
     include = layers.lake_id.ravel() == 0  # lakes = storage, not flood ground
     flat_u, flat_h = hydro.unit.ravel(), hydro.hand.ravel()
     ok = (flat_u >= 0) & np.isfinite(flat_h) & include
