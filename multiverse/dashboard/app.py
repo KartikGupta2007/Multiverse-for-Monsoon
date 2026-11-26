@@ -60,8 +60,17 @@ def run(url: str, last_iso: str, steps: int, spec_json: str):
     arr, times, *_ = dataset()
     init, doy, _ = init_window(arr, times, pd.Timestamp(last_iso))
     spec = json.loads(spec_json)
-    pert = None if spec is None else regions.shock(spec, init[-1])
+    pert = None if spec is None else delta(spec, init[-1])
     return client.simulate(url, init, doy, steps, pert, timeout=config.TIMEOUT_S)
+
+
+def delta(spec: dict, state) -> np.ndarray:
+    """ShockSpec -> physical delta. 'region' (Science tab only): t2m + dK over one monsoon.regions mask."""
+    if spec["name"] != "region":
+        return regions.shock(spec, state)
+    d = np.zeros((6,) + state.shape[1:], np.float32)
+    d[0][regions.mask(spec["region"])] = spec["dK"]
+    return d
 
 
 def fmt_max(v: float) -> str:
@@ -82,8 +91,8 @@ def describe(spec: dict) -> str:
 
 
 def lines(x, series: dict, ytitle: str, height=240) -> go.Figure:
-    colours = ["#0f7f8a", "#c73a1d", "#6b7f2a", "#7a5195"]
-    fig = go.Figure([go.Scatter(x=x, y=y, name=n, mode="lines+markers", line=dict(color=colours[i % 4]))
+    colours = ["#0f7f8a", "#c73a1d", "#6b7f2a", "#7a5195", "#d08c00", "#3b5b92"]
+    fig = go.Figure([go.Scatter(x=x, y=y, name=n, mode="lines+markers", line=dict(color=colours[i % 6]))
                      for i, (n, y) in enumerate(series.items())])
     fig.update_layout(height=height, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
                       legend=dict(orientation="h", y=1.2), xaxis=dict(title="Day", dtick=1),
@@ -183,7 +192,7 @@ except Exception as e:
     st.error(f"Simulation failed: {e}")
     st.stop()
 
-tab_prime, tab_multi, tab_impact = st.tabs(["Timeline Prime", "Multiverse", "Impact"])
+tab_prime, tab_multi, tab_impact, tab_sci = st.tabs(["Timeline Prime", "Multiverse", "Impact", "Science checks"])
 
 with tab_prime:
     st.caption(f"Starts from the 3 observed days ending {iso}, then rolls forward day by day. Screening model.")
@@ -314,3 +323,107 @@ with tab_impact:
     st.plotly_chart(pair_figure(cp["stress"], cm["stress"], lat, lon, lsm, dl,
                                 ["Stress, Prime (0–1)", "Stress, Multiverse (0–1)", "Multiverse minus Prime"],
                                 "", "YlOrBr"), width="stretch")
+
+with tab_sci:
+    st.caption("Three checks that the twin behaves like weather. Each uses extra live calls to the same server. "
+               "Screening model.")
+    india = regions.mask("india_land")
+    x = list(range(1, steps + 1))
+
+    st.subheader("Physics health")
+    st.markdown("Live checks on the Timeline Prime run above: values stay physical, the domain mean does not drift "
+                "away, and the maps keep their detail instead of blurring into an average.")
+    lo = np.array([180.0, 0.0, -60.0, -60.0, 85000.0, 0.0])      # broad physical bounds, physical units
+    hi = np.array([340.0, 800.0, 60.0, 60.0, 110000.0, 120.0])
+    mn, mx = prime.min(axis=(0, 2, 3)), prime.max(axis=(0, 2, 3))
+    sd0 = init[-1].std(axis=(1, 2))
+    blur = prime[-1].std(axis=(1, 2)) / np.maximum(sd0, 1e-9)
+    rows = [("No NaN or Inf", "all finite" if np.isfinite(prime).all() else "NaN/Inf found", np.isfinite(prime).all()),
+            ("Rain never negative", f"min {mn[1]:.2f} mm/day", mn[1] >= 0),
+            ("Water vapour never negative", f"min {mn[5]:.2f} kg/m²", mn[5] >= 0),
+            ("Every channel inside broad physical bounds",
+             ", ".join(f"{CHANNELS[k][0]} {CHANNELS[k][3] * mn[k] + CHANNELS[k][4]:.0f}…"
+                       f"{CHANNELS[k][3] * mx[k] + CHANNELS[k][4]:.0f}" for k in range(6)),
+             bool(((mn >= lo) & (mx <= hi)).all())),
+            (f"Detail kept on day {steps} (map spread vs start day, 1.0 = same)",
+             ", ".join(f"{CHANNELS[k][0]} {blur[k]:.2f}" for k in range(6)), bool((blur > 0.5).all()))]
+    st.dataframe(pd.DataFrame([{"Check": c, "Value": v, "Pass": "yes" if ok else "NO"} for c, v, ok in rows]),
+                 hide_index=True, width="stretch")
+    drift = (prime.mean(axis=(2, 3)) - init[-1].mean(axis=(1, 2))) / np.maximum(sd0, 1e-9)
+    st.plotly_chart(lines(x, {CHANNELS[k][1]: drift[:, k] for k in range(6)},
+                          "domain-mean change / start-day spread", height=280).update_yaxes(rangemode="normal"),
+                    width="stretch")
+    st.caption("Drift: how far each channel's all-domain mean moves from the start day, in units of the start day's "
+               "spatial spread. Real weather moves too; a runaway line would mean the model is drifting.")
+    dq = np.diff(np.concatenate([init[-1:, 5], prime[:, 5]]), axis=0).ravel()
+    r_model = float(np.corrcoef(prime[:, 1].ravel(), dq)[0, 1])
+    j = i_last + steps
+    obs_ok = j < len(times) and times[j] - times[i_last] == pd.Timedelta(days=steps)
+    msg = f"Correlation between a day's rain and that day's water-vapour change, per cell: model {r_model:+.2f}"
+    if obs_ok:
+        ob = arr[i_last:j + 1]
+        r_obs = float(np.corrcoef(ob[1:, 1].ravel(), np.diff(ob[:, 5], axis=0).ravel())[0, 1])
+        msg += f", observed {r_obs:+.2f} (same days). Close values mean the model links rain and moisture like the data."
+    st.markdown(msg)
+
+    if not st.toggle("Run the dose-response and sensitivity checks (11 more live calls)", key="sci_more"):
+        st.stop()
+
+    st.subheader("Dose-response: a bigger shock gives a bigger answer")
+    st.markdown("One preset shock at 4 sizes, plus the zero shock. The answer is the mean change over Indian land. "
+                "A well-behaved twin answers in proportion and gives exactly 0 at size 0.")
+    c1, c2 = st.columns(2)
+    kind = c1.radio("Shock", ["Warm Bay of Bengal", "Weaker Arabian Sea wind"], horizontal=True, key="dose_kind")
+    kr = c2.radio("Answer in", [0, 1], format_func=lambda i: CHANNELS[i][1], horizontal=True, key="dose_ch")
+    if kind.startswith("Warm"):
+        sizes, mk, xt = [0.0, 1.0, 2.0, 3.0, 4.0], lambda v: {"name": "warm_bay", "dK": v}, "Bay of Bengal warming (K)"
+    else:
+        sizes, mk, xt = [1.0, 0.8, 0.6, 0.4, 0.2], lambda v: {"name": "weak_arabian_wind", "factor": v}, \
+            "Share of the Arabian Sea wind kept"
+    runs = [zero] + [run(url, iso, steps, json.dumps(mk(v)))[0] for v in sizes[1:]]
+    resp = np.array([[(r[d - 1, kr] - prime[d - 1, kr])[india].mean() * CHANNELS[kr][3] for r in runs] for d in x])
+    fig = go.Figure([go.Scatter(x=sizes, y=resp[d - 1], name=f"day {d}", mode="lines+markers")
+                     for d in sorted({d for d in (1, 4, 8, steps) if d <= steps})])
+    fig.update_layout(height=300, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
+                      legend=dict(orientation="h", y=1.15), xaxis=dict(title=xt),
+                      yaxis=dict(title=f"mean change over Indian land ({CHANNELS[kr][2]})", gridcolor="#eee"))
+    st.plotly_chart(fig, width="stretch")
+
+    st.subheader("Sensitivity: which region moves the target most")
+    st.markdown("Each region is warmed by 2 K on the start day, one live run per region. The map colours every "
+                "region by how much it changes the target region on the chosen day.")
+    c1, c2, c3 = st.columns(3)
+    sources = [r for r in regions.REGIONS if r != "india_land"]
+    target = c1.selectbox("Target region", sources, index=sources.index("central_india"),
+                          format_func=lambda r: r.replace("_", " "))
+    day = c2.slider("Day", 1, steps, min(4, steps), key="sens_day")
+    ks = c3.radio("Measure", [0, 1], format_func=lambda i: CHANNELS[i][1], horizontal=True, key="sens_ch")
+    tm = regions.mask(target)
+    eff = {r: float((run(url, iso, steps, json.dumps({"name": "region", "region": r, "dK": 2.0}))[0][day - 1, ks]
+                     - prime[day - 1, ks])[tm].mean() * CHANNELS[ks][3]) for r in sources}
+    z = np.full(lsm.shape, np.nan)
+    for r in sorted(sources, key=lambda r: regions.mask(r).sum(), reverse=True):  # small regions drawn last, on top
+        z[regions.mask(r)] = eff[r]
+    m = max(abs(v) for v in eff.values()) or 1.0
+    left, right = st.columns([3, 2])
+    from dashboard.maps import coastline
+    cx, cy = coastline(lat, lon, lsm)
+    edge = np.argwhere(tm)
+    fig = go.Figure([go.Heatmap(z=z, x=lon, y=lat, zmin=-m, zmax=m, colorscale="RdBu_r",
+                                colorbar=dict(title=CHANNELS[ks][2], thickness=10),
+                                hovertemplate="%{z:.3f}<extra></extra>"),
+                     go.Scatter(x=cx, y=cy, mode="lines", line=dict(color="#333", width=1), hoverinfo="skip",
+                                showlegend=False),
+                     go.Scatter(x=lon[edge[:, 1]], y=lat[edge[:, 0]], mode="markers", name="target",
+                                marker=dict(symbol="square-open", size=7, color="#1d1d1b"), hoverinfo="skip")])
+    fig.update_layout(height=420, margin=dict(l=10, r=10, t=10, b=10), plot_bgcolor="white", showlegend=False)
+    fig.update_yaxes(scaleanchor="x", ticksuffix="°N", showgrid=False)
+    fig.update_xaxes(ticksuffix="°E", showgrid=False)
+    left.plotly_chart(fig, width="stretch")
+    order = sorted(sources, key=lambda r: abs(eff[r]))
+    bar = go.Figure(go.Bar(x=[eff[r] for r in order], y=[r.replace("_", " ") for r in order], orientation="h",
+                           marker_color=["#c73a1d" if eff[r] > 0 else "#0f7f8a" for r in order]))
+    bar.update_layout(height=420, margin=dict(l=10, r=10, t=10, b=10), plot_bgcolor="white",
+                      xaxis=dict(title=f"change in {target.replace('_', ' ')}, day {day} ({CHANNELS[ks][2]})",
+                                 gridcolor="#eee"))
+    right.plotly_chart(bar, width="stretch")
