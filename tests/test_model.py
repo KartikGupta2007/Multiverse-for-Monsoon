@@ -79,3 +79,28 @@ def test_negative_water_vapour_clips_to_zero():
     z[5] = -5.0  # 30 + 10 * -5 = -20 kg/m2 -> clipped
     out = n.to_phys_t(torch.tensor(z)).numpy()
     assert out[5, 0, 0] == 0.0 and abs(out[4, 0, 0] - 100000.0) < 1e-3
+
+
+def test_rollout_bounds_clamp_each_day():
+    net = Net(width=8, depth=3).eval()  # untrained net: next day = last day (persistence)
+    x = torch.full((1, 3, 6, 4, 5), 5.0)  # a state far above the bound in every channel
+    st = torch.zeros(4, 4, 5)
+    lo, hi = torch.full((6, 1, 1), -1.0), torch.full((6, 1, 1), 1.0)
+    out = net.rollout(x, st, torch.tensor([[0.0, 1.0]]), 3, bounds=(lo, hi))
+    assert torch.equal(out, torch.ones_like(out))  # 5 clamped to the top bound, every day
+    assert torch.equal(net.rollout(x, st, torch.tensor([[0.0, 1.0]]), 1), x[:, -1:])  # no bounds: unchanged
+
+
+def test_hundred_day_run_stays_valid():
+    from monsoon import rollout as RO
+    from team.kit.monsoon_r1.scoring import validity
+
+    day = np.array([300.0, 5.0, 1.0, -1.0, 101000.0, 30.0], np.float32)[:, None, None] * np.ones(
+        (6, 32, 36), np.float32
+    )
+    out = RO.simulate(np.stack([day] * 3), np.array([0.5, -0.87], np.float32), 100)
+    assert not validity(out, 100)  # finite, rain >= 0, t2m inside [-40, +60] C
+    lo, hi = np.array(RO.BOUNDS["lo"]), np.array(RO.BOUNDS["hi"])
+    assert (out.min(axis=(0, 2, 3)) >= lo - 1e-3).all() and (
+        out[:, [0, 2, 3, 4]].max(axis=(0, 2, 3)) <= hi[[0, 2, 3, 4]] + 1e-3
+    ).all()

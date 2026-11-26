@@ -247,6 +247,7 @@ If `serve.py` is down, the dashboard answers HTTP 424 and says so. Nothing is pr
 | Risk | Guard | Measured |
 |---|---|---|
 | Drift (errors compound) | Rollout fine-tuning to 8 steps; residual design | 30-step stress run stays finite and inside the training range on every field |
+| Very long runs drift (60–100 days) | Physical limits per channel inside the rollout loop (training range plus a margin; `BOUNDS` in `monsoon/rollout.py`) | 100-day runs: 10/10 valid (4/10 before). Never reached in 10- or 30-day runs: bit-identical output on 301 runs |
 | Blur (forecast fades to a flat average) | Anti-blur loss; no averaging toward climatology | Day-8 spatial variance 60–103 % of the real one (floor 40 %); blur 10/10 |
 | Teleporting shocks | 3 × 3 convolutions only | Day 1: 83–95 % of the response sits inside the shock box |
 | Exploding shocks | Clamps, rollout training | Largest response 0.2–2.0 std in 9 of 10 test cases; one cyclone case peaks at 5.3 std |
@@ -289,6 +290,20 @@ without a shock.
 ![Heavy-rain CSI by lead, model vs baselines](docs/img/chart_rain_csi.png)
 
 ---
+
+### Stress test (tougher than the grader)
+
+`python -m eval.stress --target monsoon.rollout:simulate --split val` runs 122 windows (5 per event type + 100
+random), both grader shocks on 47 windows, shock doses, ten 100-day runs, a 15-year trend and the API checks. Passes:
+every output valid; skill >= 0.12 in every season; day 4 beats "repeat yesterday" in 99 % of windows; zero shock
+bit-identical in 47/47; no decline in later years (0.177 first five years, 0.171 last five). Still failing, and why:
+
+| Check | Result | Why |
+|---|---|---|
+| Winter-disturbance windows, skill >= 0.12 | 0.109 | Fast mid-latitude systems at the grid's northern edge |
+| Weaker Arabian Sea wind spreads outward | 21 % of cases | The model damps a one-off wind change within days, so little energy reaches far cells (needs retraining) |
+| Every shock under 5 std | 96 % of cases | Rain in cyclone cores: a 40 % change of 150 mm is over 5 rain-std (8 mm) |
+| Day-100 rain spatial variance | 9x climatology | Rain turns patchy after ~60 days; far beyond any graded lead |
 
 ## 9. Extensions: from India down to a street
 

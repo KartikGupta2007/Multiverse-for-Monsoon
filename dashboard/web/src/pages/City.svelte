@@ -152,7 +152,7 @@
     <section class="split">
       <div class="txt">
         <h2>Chance maps and people affected</h2>
-        <p>Ten live runs per timeline, each from a slightly nudged start state. The map is the share of runs with more than 10 mm of rain; the chart counts people living in cells with heavy rain (WorldPop).</p>
+        <p>Ten live runs per timeline, each from a slightly nudged start state. The map is the share of runs with more than 10 mm of rain; the chart is the expected number of people under heavy rain: each cell's people (WorldPop) times its chance.</p>
         <button class="btn line" onclick={loadChance} disabled={cbusy}>{#if cbusy}<Spinner label="Running 20 members…" />{:else}Run the chance maps{/if}</button>
         {#if chanceErr}<Missing error={chanceErr} what="The chance maps" />{/if}
       </div>

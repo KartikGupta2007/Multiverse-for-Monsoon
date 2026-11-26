@@ -34,3 +34,8 @@ def http_target(url: str, wait_s: float = 120.0):
         return np.asarray(r.json()["rollout"], np.float32)
 
     return simulate, js.get("model_name", url)
+
+
+def post_raw(url: str, body: dict) -> requests.Response:
+    """One raw request to the server's forecast route (eval.stress API checks: odd and bad inputs)."""
+    return requests.post(url.rstrip("/") + "/simulate", json=body, timeout=60)

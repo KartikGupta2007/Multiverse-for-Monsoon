@@ -260,12 +260,12 @@ flowchart LR
 
 ## 13. Chance maps and people affected: **USP**
 
-- **What:** the chance of more than 10 mm of rain in each cell, and how many people live where it is likely.
-- **Where:** City zoom, "Chance maps and people affected"; `bridge/sim.py` `ensemble`, `people_affected`; backend
+- **What:** the chance of more than 10 mm of rain in each cell, and the expected number of people under heavy rain.
+- **Where:** City zoom, "Chance maps and people affected"; `bridge/sim.py` `ensemble`, `people_expected`; backend
   `POST /api/chance`.
 - **How:** 10 runs per timeline from slightly perturbed start states (20 live `/simulate` calls). The share of
   runs above 10 mm is mapped to an observed chance with a reliability table fitted on 2018 and checked on 2019
-  (Brier skill 0.08 → 0.31). Population per cell is from WorldPop.
+  (Brier skill 0.08 → 0.31). Expected people per day = the sum of each cell's people (WorldPop) times its chance.
 - **Why:** one forecast hides its uncertainty. The PS lists "ensemble uncertainty" as an example extension.
 
 
@@ -288,7 +288,7 @@ flowchart LR
 | **Day** slider and Before / After the observation / Change maps | What the single reading changes | A cross marks the reading; change on a ±3 scale | USP |
 | **Run the chance maps** | Runs the uncertainty ensemble | `POST /api/chance`: 10 runs per timeline from nudged start states (20 live calls) | USP |
 | Chance of more than 10 mm, Prime / Multiverse maps; **Day** | Chance of heavy rain per cell | Share of runs above 10 mm, mapped to an observed chance (fitted on 2018, checked on 2019) | USP |
-| People chart (million) | People living in cells with heavy rain, per day | WorldPop per cell, counted where the first of the 10 runs has more than 10 mm | USP |
+| People chart (million) | Expected people under heavy rain, per day | Each cell's WorldPop people times its calibrated chance, summed (`bridge.sim.people_expected`) | USP |
 
 ## 14. City flood: **USP**
 
@@ -474,7 +474,7 @@ flowchart LR
 | The twin's forecast table | Validation vs test numbers | Points, gate, skill, heavy-rain skill, day-4 skill, points by part, run time | USP |
 | Known weak spots | What the model gets wrong | From the validation report | USP |
 | The city engines cards | How flood, smoke and heat were checked | Where, result, how it was scored, limits | USP |
-| Not validated | What has no check | Live runs, impact rules, the storm factor | USP |
+| Not validated | What has no check | Impact rules and the storm factor | USP |
 
 ## 22. Landing page: **USP**
 
