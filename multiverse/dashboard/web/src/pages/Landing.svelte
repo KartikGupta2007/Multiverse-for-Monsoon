@@ -38,6 +38,8 @@
   const values: Record<string, Float32Array> = {}
   const tex: Record<string, FieldTex> = {}
   let frames: FieldTex[] = []
+  let frameVals: Float32Array[] = []
+  let rainOn: 'india' | 'city' | null = null // which rain the scene holds now
 
   // PNG fields: 0 = no data, else 1 + 254 * ((v - lo) / (hi - lo)) ^ gamma, north row first
   function decode(px: Uint8ClampedArray, stride: number, ox: number, oy: number, f: { lo: number; hi: number; gamma: number }) {
@@ -65,15 +67,18 @@
       tex[f.key] = IndiaScene.field(values[f.key], RAMPS[f.key])
     }))
     const { px, w } = await pixels('/geo/monsoon.png')
-    frames = meta.monsoon.map((_: any, i: number) =>
-      IndiaScene.field(decode(px, w, (i % meta.cols) * GRID.w, Math.floor(i / meta.cols) * GRID.h, meta.scale), RAMPS.rain))
+    frameVals = meta.monsoon.map((_: any, i: number) => decode(px, w, (i % meta.cols) * GRID.w, Math.floor(i / meta.cols) * GRID.h, meta.scale))
+    frames = frameVals.map((v) => IndiaScene.field(v, RAMPS.rain))
   }
 
   let shownFrame = -1
   function showMonsoon(p: number) {
     if (!frames.length || !scene) return
     const t = p * (frames.length - 1), i = Math.min(frames.length - 2, Math.floor(t))
-    if (i !== shownFrame) { scene.setRamp(RAMPS.rain); scene.setFields(frames[i], frames[i + 1]); shownFrame = i }
+    if (i !== shownFrame || rainOn !== 'india') {
+      scene.setRamp(RAMPS.rain); scene.setFields(frames[i], frames[i + 1]); shownFrame = i
+      scene.setRain(frameVals[i]); rainOn = 'india' // the five-day mean falls as rain over each cell
+    }
     scene.s.mix = t - i
     const m = meta.monsoon[Math.round(t)]
     if (m.date !== monsoon.date || !monsoon.total) monsoon = m
@@ -108,7 +113,14 @@
     const i = Math.min(pts.length - 2, Math.floor(storm / 50))
     return pts[i].deep_ha + ((storm - pts[i].rain) / 50) * (pts[i + 1].deep_ha - pts[i].deep_ha)
   })
-  $effect(() => { const v = stormIndex(storm); if (scene) { scene.s.storm = v; scene.touch() } })
+  $effect(() => {
+    const v = stormIndex(storm)
+    if (!scene) return
+    scene.s.storm = v
+    // the 24-hour storm falls on the Bengaluru block: denser, faster and more slanted as the slider rises
+    if (scene.s.city > 0.5) { scene.setCityRain(storm); rainOn = 'city' }
+    scene.touch()
+  })
 
   onMount(() => {
     try { scene = new IndiaScene(canvas, { bank: true }) } catch { failed = true; return }
@@ -146,12 +158,12 @@
       // 220-620 the wettest monsoon in the training years
       cam([-1.9, 1.75, 2.75], [-0.12, 0.05, 0.02], 0.14, 220, 100)
       tl.to(s, { drape: 0, duration: 30 }, 225).to(s, { states: 0, duration: 30 }, 225)
-        .to(s, { columns: 1, duration: 50 }, 285)
+        .to(s, { columns: 1, rain: 1, duration: 50 }, 285)
         .to({ p: 0 }, { p: 1, duration: 290, onUpdate() { showMonsoon((this.targets()[0] as any).p) } }, 310)
         .to(s, { season: 1, duration: 200 }, 360)
       cam([1.35, 1.7, 2.95], [0.05, 0.05, 0.0], 0.14, 330, 270, 'none')
       // 600-860 the northern plains, where crop smoke gathers
-      tl.to(s, { columns: 0, duration: 40 }, 595).to(s, { season: 0.35, duration: 80 }, 610)
+      tl.to(s, { columns: 0, rain: 0, duration: 40 }, 595).to(s, { season: 0.35, duration: 80 }, 610)
       cam([-1.45, 1.15, 0.55], [-0.42, 0.02, -0.82], 0.15, 605, 90)
       cam([-0.9, 1.02, 0.62], [-0.3, 0.02, -0.8], 0.15, 700, 140, 'none')
       // 840-900 down through cloud to Bengaluru
@@ -160,6 +172,7 @@
         .to(s, { lines: 0, duration: 1 }, 884).to(s, { city: 1, duration: 1 }, 884)
         .set(s.pos, { x: 1.9, y: 3.0, z: 3.7 }, 886).set(s.look, { x: 0, y: -0.08, z: 0.05 }, 886)
         .to(s, { shift: 0.15, duration: 1 }, 886)
+        .call(() => { scene!.setCityRain(storm); rainOn = 'city' }, undefined, 887).to(s, { rain: 1, duration: 4 }, 887)
         .to(veil, { opacity: 0, duration: 26 }, 888).to(bankScroll, { v: 0, duration: 46, ease: 'power1.out' }, 886)
       cam([1.05, 2.15, 2.95], [0, -0.04, 0.06], 0.15, 890, 150, 'sine.out')
       tl.to({ mm: 0 }, { mm: 250, duration: 110, onUpdate() { if (!userStorm) storm = Math.round((this.targets()[0] as any).mm / 5) * 5 } }, 922)

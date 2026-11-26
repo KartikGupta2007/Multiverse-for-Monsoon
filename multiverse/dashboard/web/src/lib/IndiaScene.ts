@@ -17,8 +17,13 @@ export interface SceneState {
   drape: number; columns: number; mix: number; smoke: number; lines: number; states: number
   /** 0: the field drapes India only; 1: the whole kit grid, sea included (the twin's shocks sit over the sea) */
   sea: number
+  /** falling-rain layer opacity, 0..1 (setRain / setCityRain choose where it falls) */
+  rain: number
   city: number; storm: number
 }
+
+/** Rain per cell in mm/day for one particle, and the day's 10 m wind that slants it. */
+const MM_PER_DROP = 4, MAX_DROPS = 16
 
 const SMOKE_BOX = [71, 26, 82, 34] as const
 const INTERP = THREE.LinearFilter
@@ -157,13 +162,45 @@ const CITY_FRAG = /* glsl */ `
     gl_FragColor = vec4(col, uDim);
   }`
 
+// Falling rain: one point sprite per drop, a slanted streak drawn in the fragment shader.
+// drop = (x, ground y, z, phase seed); move = (drift x, drift z per fall, speed, storm 0..1)
+const RAIN_VERT = /* glsl */ `
+  uniform float uTime, uRain, uScale; attribute vec4 drop, move; varying float vA, vStorm, vSlant;
+  void main() {
+    float ph = fract(drop.w + uTime * move.z);
+    vec3 p = vec3(drop.x + move.x * ph, drop.y + 0.32 * (1.0 - ph), drop.z + move.y * ph);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    // screen slant of the motion: project a point a little further along the fall
+    vec4 q = projectionMatrix * modelViewMatrix * vec4(p + vec3(move.x, -0.32, move.y) * 0.05, 1.0);
+    vec2 d = q.xy / q.w - gl_Position.xy / gl_Position.w;
+    vSlant = clamp(d.x / min(d.y, -1e-4), -1.2, 1.2);
+    gl_PointSize = (11.0 + 12.0 * move.w) * uScale / max(-mv.z, 0.3);
+    vA = uRain * smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.82, 1.0, ph));
+    vStorm = move.w;
+  }`
+const RAIN_FRAG = /* glsl */ `
+  varying float vA, vStorm, vSlant;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5; c.y = -c.y;
+    vec2 dir = normalize(vec2(vSlant, -1.0));
+    float across = abs(c.x * dir.y - c.y * dir.x), along = abs(dot(c, dir));
+    float w = mix(0.07, 0.1, vStorm);
+    float a = (1.0 - smoothstep(w, w + 0.06, across)) * (1.0 - smoothstep(0.3, 0.5, along));
+    vec3 core = mix(vec3(0.93, 0.97, 1.0), vec3(0.80, 0.88, 0.97), vStorm);
+    vec3 edge = mix(vec3(0.16, 0.38, 0.62), vec3(0.05, 0.16, 0.36), vStorm);
+    vec3 col = mix(edge, core, 1.0 - smoothstep(0.0, w + 0.03, across));
+    if (a * vA < 0.02) discard;
+    gl_FragColor = vec4(col, a * vA * mix(0.78, 0.95, vStorm));
+  }`
+
 export class IndiaScene {
   renderer: THREE.WebGLRenderer
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(30, 1, 0.02, 60)
   s: SceneState = {
     pos: new THREE.Vector3(0.2, 3.6, 4.6), look: new THREE.Vector3(0, 0, -0.1), shift: 0,
-    season: 0, cloud: 1, bank: 1, white: 0, drape: 0, columns: 0, mix: 0, smoke: 0, lines: 1, states: 0, sea: 0, city: 0, storm: 0,
+    season: 0, cloud: 1, bank: 1, white: 0, drape: 0, columns: 0, mix: 0, smoke: 0, lines: 1, states: 0, sea: 0, rain: 0, city: 0, storm: 0,
   }
   ready: Promise<void>
   private loader = new THREE.TextureLoader()
@@ -176,6 +213,8 @@ export class IndiaScene {
   private outline?: LineSegments2
   private states?: LineSegments2
   private bank = new THREE.Group()
+  private rainPts?: THREE.Points
+  private rainMat?: THREE.ShaderMaterial
   private city?: { mesh: THREE.Group; mat: THREE.ShaderMaterial; side: THREE.MeshBasicMaterial }
   private heights?: { d: Uint8ClampedArray; w: number; h: number }
   private dirty = true
@@ -323,6 +362,60 @@ export class IndiaScene {
     this.india.add(m); this.touch()
   }
 
+  private rainLayer(parent: THREE.Object3D, drop: Float32Array, move: Float32Array) {
+    if (!this.rainMat) this.rainMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.u.uTime, uRain: { value: 0 }, uScale: { value: 1 } },
+      vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false,
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('drop', new THREE.BufferAttribute(drop, 4)); g.setAttribute('move', new THREE.BufferAttribute(move, 4))
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(drop.length / 4 * 3), 3))
+    if (this.rainPts) { this.rainPts.removeFromParent(); this.rainPts.geometry.dispose() }
+    const p = new THREE.Points(g, this.rainMat); p.frustumCulled = false; p.renderOrder = 6
+    parent.add(p); this.rainPts = p; this.touch()
+  }
+
+  /**
+   * Falling rain on the 1° grid: drops per cell grow with rain (mm/day, south row first, as the fields), and the
+   * day's 10 m wind (m/s) slants and speeds them. Heavy rain under strong wind draws as a storm. null clears it.
+   */
+  setRain(rain: ArrayLike<number> | null, u?: ArrayLike<number>, v?: ArrayLike<number>) {
+    if (!rain) { if (this.rainPts) { this.rainPts.removeFromParent(); this.rainPts.geometry.dispose(); this.rainPts = undefined }; this.touch(); return }
+    const drop: number[] = [], move: number[] = []
+    let seed = 1
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    for (let j = 0; j < GRID.h; j++) for (let i = 0; i < GRID.w; i++) {
+      const k = j * GRID.w + i, mm = rain[k]
+      if (!(mm >= 1)) continue
+      const wu = u?.[k] ?? 0, wv = v?.[k] ?? 0, speed = Math.hypot(wu, wv) || 0
+      const storm = Math.min(1, Math.max(0, (mm - 25) / 45)) * Math.min(1, Math.max(0, (speed - 6) / 8))
+      const n = Math.min(MAX_DROPS, Math.max(1, Math.round(mm / MM_PER_DROP)))
+      for (let q = 0; q < n; q++) {
+        const lon = GRID.lon0 + i * GRID.step + (rnd() - 0.5) * GRID.step, lat = GRID.lat0 + j * GRID.step + (rnd() - 0.5) * GRID.step
+        const [x, z] = toWorld(lon, lat)
+        // drift per fall in world units (10° = 1): east = +x, north = -z
+        drop.push(x, this.heightAt(lon, lat), z, rnd())
+        move.push(wu * 0.006, -wv * 0.006, 0.55 + 0.5 * rnd() + speed * 0.05, storm)
+      }
+    }
+    this.rainLayer(this.india, new Float32Array(drop), new Float32Array(move))
+  }
+
+  /** Rain over the Bengaluru block of the landing page: `mm` in 24 hours sets how dense and fast it falls. */
+  setCityRain(mm: number) {
+    if (!this.city) return
+    const n = Math.round(Math.min(1, mm / 250) * 2600), drop = new Float32Array(n * 4), move = new Float32Array(n * 4)
+    const box = new THREE.Box3().setFromObject(this.city.mesh.children[0])
+    let seed = 7
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    const storm = Math.min(1, Math.max(0, (mm - 100) / 120))
+    for (let q = 0; q < n; q++) {
+      drop.set([box.min.x + rnd() * (box.max.x - box.min.x), 0.14, box.min.z + rnd() * (box.max.z - box.min.z), rnd()], q * 4)
+      move.set([0.05 + 0.08 * storm, 0.02, 0.9 + 0.6 * rnd() + storm, storm], q * 4)
+    }
+    this.rainLayer(this.city.mesh, drop, move)
+  }
+
   /** Real cloud cut-outs attached to the camera; `bank` 1 = closed, 0 = parted. */
   private async buildBank() {
     this.camera.add(this.bank)
@@ -438,7 +531,8 @@ export class IndiaScene {
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame)
     // ambient motion (cloud drift, sea) at 30 fps is enough; scroll and drag render every frame
-    const ambient = this.animate && !this.still && now - this.last > 32
+    const raining = !!this.rainPts && this.s.rain > 0.01
+    const ambient = (this.animate || raining) && !this.still && now - this.last > 32
     if (!this.visible || document.hidden || !(this.dirty || ambient)) return
     const dt = now - this.last
     this.last = now
@@ -456,6 +550,11 @@ export class IndiaScene {
     this.india.visible = s.city < 0.99
     this.clouds.visible = s.cloud > 0.01
     if (this.columns) this.columns.visible = s.columns > 0.005
+    if (this.rainPts && this.rainMat) {
+      this.rainPts.visible = s.rain > 0.01
+      this.rainMat.uniforms.uRain.value = s.rain
+      this.rainMat.uniforms.uScale.value = (this.canvas.clientHeight || 600) * this.dpr * 0.006
+    }
     if (this.outline) { this.outline.material.opacity = s.lines * 0.95 * (1 - s.city); this.outline.visible = s.lines > 0.01 }
     if (this.states) { this.states.material.opacity = s.states * 0.5 * (1 - s.city); this.states.visible = s.states > 0.01 }
     if (this.city) {

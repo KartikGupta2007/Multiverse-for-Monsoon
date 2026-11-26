@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api } from '../lib/api'
 
   const tools = [
     { k: 'twin', name: 'Twin', text: 'Run India forward from any day, add a shock, and watch Prime and Multiverse side by side.', photo: 'sundarbans', pos: '50% 40%' },
@@ -18,13 +17,27 @@
     ['Land cover, lakes, drains', 'ESA WorldCover, OpenStreetMap, BBMP through OpenCity'],
     ['National outline', 'Survey of India, through DataMeet'],
   ]
+  const limits = [
+    ['Screening models.', 'The twin is a small neural network on a 1° grid, trained only on the kit\'s 2005–2017 data. It shows direction and spread, not station forecasts.'],
+    ['Simple engines.', 'The flood engine is not a 2-D hydraulic model, the smoke engine is not WRF-Chem, and heat change comes from land cover alone.'],
+    ['Rain stays as forecast.', 'A lake, a building or a drain does not change rainfall here. It changes where the water goes, how hot the surface gets and how green the ground is.'],
+    ['Smoke is added PM2.5.', 'Smoke maps show PM2.5 from the fires in the run, not total air quality.'],
+    ['Nothing invented.', 'No AI service writes anything on these pages. A panel without data says so instead of drawing something.'],
+  ]
+  const attributions = [
+    'Weather: the hackathon kit (yug-monsoon-kit), 2005–2021',
+    'Satellite imagery: NASA EOSDIS GIBS',
+    'Terrain: Copernicus DEM © DLR and Airbus',
+    'Land cover: ESA WorldCover 2021',
+    'Map data © OpenStreetMap contributors',
+    'National outline: DataMeet, CC BY 4.0',
+  ]
   let on = $state('twin')
-  let status = $state<{ name: string; detail: string; ready: boolean }[]>([])
   let credits = $state<{ url: string; artist: string; license: string }[]>([])
   let tiles: HTMLElement
   let near = $state(false)
   onMount(() => {
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) { near = true; io.disconnect(); api('status').then((s) => (status = s.checks)).catch(() => {}); fetch('photos/credits.json').then((r) => r.json()).then((c) => (credits = c)).catch(() => {}) } }, { rootMargin: '900px' })
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) { near = true; io.disconnect(); fetch('photos/credits.json').then((r) => r.json()).then((c) => (credits = c)).catch(() => {}) } }, { rootMargin: '900px' })
     io.observe(tiles)
     return () => io.disconnect()
   })
@@ -56,18 +69,24 @@
   </div>
   <div class="lim">
     <h2>What it cannot tell you</h2>
-    <p>These are screening models. The twin is a small neural network on a 1° grid, trained only on the kit's 2005–2017 data; it shows direction and spread, not station forecasts. The flood engine is not a 2-D hydraulic model, the smoke engine is not WRF-Chem, and heat change comes from land cover alone.</p>
-    <p>A lake, a building or a drain does not change rainfall here. It changes where the water goes, how hot the surface gets and how green the ground is. No AI service writes anything on these pages.</p>
-    <p>Smoke maps show PM2.5 added by the fires in the run, not total air quality. A panel without data names the missing file instead of drawing something.</p>
-    {#if status.length}
-      <h3>On this machine</h3>
-      <dl class="src">{#each status as s}<dt>{s.name}</dt><dd class:no={!s.ready}>{s.ready ? s.detail : `${s.detail}: not here yet`}</dd>{/each}</dl>
-    {/if}
+    <ul class="pts">{#each limits as [a, b]}<li><b>{a}</b> {b}</li>{/each}</ul>
   </div>
 </section>
 
 <footer>
-  <p>Photographs: {#each credits as c, i}<a href={c.url}>{c.artist}</a> ({c.license}){i < credits.length - 1 ? ', ' : '.'} {/each} Satellite imagery: NASA EOSDIS GIBS. Weather: the hackathon kit (yug-monsoon-kit). Map data © OpenStreetMap contributors. Copernicus DEM © DLR and Airbus. ESA WorldCover 2021. Outline CC BY 4.0 DataMeet.</p>
+  <div class="brand">
+    <b>Multiverse of Monsoon</b>
+    <p>A live digital twin of India's daily weather, from the national grid down to a Bengaluru street.</p>
+  </div>
+  <div>
+    <h3>Data and imagery</h3>
+    <ul>{#each attributions as a}<li>{a}</li>{/each}</ul>
+  </div>
+  <div>
+    <h3>Photographs</h3>
+    <ul>{#each credits as c}<li><a href={c.url}>{c.artist}</a> <span>{c.license}</span></li>{/each}</ul>
+  </div>
+  <p class="fine">Screening models for exploring what-if questions, not an official forecast.</p>
 </footer>
 
 <style>
@@ -86,14 +105,22 @@
   .src { display: grid; grid-template-columns: minmax(9rem, 13rem) 1fr; gap: 12px 24px; margin-top: 28px; line-height: 1.38; }
   .src dt { font-weight: 600; }
   .src dd { color: var(--ink-2); }
-  .src dd.no { color: #93350f; }
-  .lim p { margin-top: 18px; max-width: 62ch; }
-  .lim h2 + p { margin-top: 28px; }
-  .lim h3 { margin-top: 36px; }
-  .lim .src { margin-top: 14px; }
-  footer { background: var(--ink); color: #cfe2e4; padding: 40px var(--gut); font-size: .97rem; line-height: 1.5; }
-  footer p { max-width: 120ch; }
-  footer a:hover { color: #fff; }
+  .pts { margin-top: 28px; display: grid; gap: 14px; max-width: 62ch; }
+  .pts li { position: relative; padding-left: 22px; line-height: 1.45; color: var(--ink-2); }
+  .pts li::before { content: ''; position: absolute; left: 0; top: .62em; width: 8px; height: 8px; background: var(--marigold); }
+  .pts b { color: var(--ink); font-weight: 620; }
+  footer { background: var(--ink); color: #cfe2e4; padding: 48px var(--gut) 28px; font-size: .97rem; line-height: 1.5;
+    display: grid; grid-template-columns: minmax(14rem, 1.1fr) 1.3fr 1.3fr; gap: 28px clamp(28px, 4vw, 72px); }
+  footer b { color: #fff; font-size: 1.2rem; font-weight: 640; letter-spacing: -0.01em; }
+  footer .brand p { margin-top: 8px; max-width: 34ch; }
+  footer h3 { color: #fff; font-size: 1rem; font-weight: 620; margin-bottom: 10px; letter-spacing: .02em; }
+  footer ul { display: grid; gap: 6px; }
+  footer li { position: relative; padding-left: 16px; overflow-wrap: anywhere; }
+  footer li::before { content: ''; position: absolute; left: 0; top: .66em; width: 6px; height: 6px; background: var(--marigold); }
+  footer li span { color: #9fc0c4; }
+  footer a { color: #fff; text-decoration-color: #6f9da3; }
+  footer a:hover { text-decoration-color: #fff; }
+  footer .fine { grid-column: 1 / -1; border-top: 1px solid #1d4f5a; padding-top: 18px; color: #9fc0c4; font-size: .9rem; }
   @media (max-width: 900px) {
     .tools { display: block; min-height: 0; }
     .photos { display: none; }
@@ -104,5 +131,6 @@
     .base { grid-template-columns: 1fr; }
     .src { grid-template-columns: 1fr; gap: 2px; }
     .src dd { margin-bottom: 12px; }
+    footer { grid-template-columns: 1fr; }
   }
 </style>

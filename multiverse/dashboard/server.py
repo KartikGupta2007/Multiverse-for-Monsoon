@@ -5,13 +5,17 @@ Build the site once:   cd dashboard/web && npm ci && npm run build
 
 - The model is reached only through dashboard/client.py (D11); this file never names the model route.
 - City engines come from bridge/ (D5, D12). Weather data only from the kit file, 2005-2021 (D14). No LLM (D18).
-- Missing data answers 424 with what to do; nothing is invented.
+- Missing data answers 424 with a short public note; paths, URLs and commands stay in the server log. Nothing is invented.
+- At startup a background thread pre-loads the kit, the city layers and the default flood run (about 15 s).
 """
 from __future__ import annotations
 
 import base64
 import io
 import json
+import logging
+import threading
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -29,7 +33,16 @@ from pydantic import BaseModel, Field
 from dashboard import client, config, whatif
 from monsoon import data, regions
 
-app = FastAPI(title="Multiverse of Monsoon dashboard API")
+log = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    threading.Thread(target=_prewarm, name="prewarm", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Multiverse of Monsoon dashboard API", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=2000)
 
 CH = ("t2m", "tp", "u10", "v10", "msl", "tcwv")
@@ -37,7 +50,7 @@ BLR = (12.97, 77.59)
 RECEPTORS = {"punjab_delhi": {"Delhi": (77.21, 28.61), "Chandigarh": (76.78, 30.73)},
              "uttarakhand": {"Haldwani": (79.51, 29.22), "Dehradun": (78.03, 30.32)}}
 RAMPS = {
-    "flood": ["#bfe9e6", "#5cc3c9", "#1b8aa6", "#0d4f86", "#0a2f5e"],
+    "flood": ["#6cc6ef", "#2f93dc", "#1b67c4", "#0f449f", "#0a2766"],  # shallow water already a clear blue
     "delta": ["#0d5f86", "#7fc0cf", "#f4f6f2", "#f0a35c", "#b5361f"],
     "ndvi": ["#8a5a24", "#d9b982", "#f4f6f2", "#8fc07a", "#1f6b3a"],
     "heat": ["#2f7f8f", "#9ecb9a", "#f6dc7a", "#f3a12b", "#dd5a24", "#8f1d2c"],
@@ -46,17 +59,30 @@ BOUNDS = np.array([[180.0, 340.0], [0.0, 800.0], [-60.0, 60.0], [-60.0, 60.0], [
 
 
 # ---------------------------------------------------------------- errors
+def public_note(e: Exception) -> str:
+    """What a visitor sees for missing data: what is missing, never a local path, URL or command."""
+    s = str(e)
+    if "blr" in s or "city" in s.lower():
+        return "The Bengaluru city layers are not installed on this server."
+    if "Kit data" in s or "india_climate_train" in s:
+        return "The weather data is not installed on this server."
+    if isinstance(e, ModuleNotFoundError):
+        return "A component this page needs is not installed on this server."
+    return "Data for this view is not installed on this server."
+
+
 @app.exception_handler(FileNotFoundError)
 @app.exception_handler(ModuleNotFoundError)
 def missing(_: Request, e: Exception):
-    return JSONResponse({"missing": str(e)}, status_code=424)
+    log.warning("missing data: %s", e)
+    return JSONResponse({"missing": public_note(e)}, status_code=424)
 
 
 @app.exception_handler(requests.ConnectionError)
 @app.exception_handler(requests.Timeout)
 def no_model(_: Request, e: Exception):
-    return JSONResponse({"missing": f"The model server at {config.SERVER_URL} is not answering. Start it from "
-                                    "multiverse/: .venv/bin/python serve.py --port 8000"}, status_code=424)
+    log.warning("model server %s not answering: %s", config.SERVER_URL, e)
+    return JSONResponse({"missing": "The model server is not answering. Please try again in a moment."}, status_code=424)
 
 
 @app.exception_handler(ValueError)
@@ -89,7 +115,7 @@ def raster(z, transform, ramp: str, lo: float, hi: float, hide_below=None, zero_
     for k in range(3):
         rgba[..., k] = np.interp(t, xs, stops[:, k])
     if hide_below is not None:
-        rgba[..., 3] = np.where(zc >= hide_below, 150 + 90 * t, 0)
+        rgba[..., 3] = np.where(zc >= hide_below, 185 + 65 * t, 0)  # waterlogging must read over any basemap
     elif zero_clear is not None:
         rgba[..., 3] = np.where(np.abs(zc) < zero_clear, 0, 60 + 180 * np.abs(2 * t - 1))
     else:
@@ -235,9 +261,8 @@ def status():
     except requests.RequestException:
         h = None
     city = Path(__import__("bridge.engines.config", fromlist=["PROCESSED"]).PROCESSED) / "blr_layers"
-    return {"model": h, "server": config.SERVER_URL, "checks": [
-        {"name": "Model server", "detail": f"{h['model_name']} at {config.SERVER_URL}" if h else config.SERVER_URL,
-         "ready": bool(h)},
+    return {"model": h, "checks": [
+        {"name": "Model server", "detail": h["model_name"] if h else "not answering", "ready": bool(h)},
         {"name": "Kit data", "detail": "india_climate_train.nc, 2005–2021", "ready": config.DATA_PATH.exists()},
         {"name": "Bengaluru layers", "detail": "Elevation, land cover, drains, lakes", "ready": city.exists()},
     ]}
@@ -685,6 +710,19 @@ def past(factor: float = 1.0, hours: float = 5.0):
     f = _flood_view(float(rain.max()) * factor, hours, float(np.clip(prev / CITY["lakes_full_after_mm"], 0, 1)))
     return {"time": [str(t.date()) for t in rain.index], "rain": [num(v, 1) for v in rain.values],
             "peak": str(peak.date()), "week_mm": num(rain.sum(), 0), "factor": factor, **f}
+
+
+def _prewarm():
+    """Load what the first visitor would otherwise wait for. Each step is optional: no city data, no city warm-up."""
+    for name, step in (("kit", kit), ("city", city), ("hydro", hydro), ("city vectors", city_vectors),
+                       ("flood 150 mm / 24 h", lambda: flood_ensemble(150.0, 24.0))):
+        try:
+            step()
+            log.info("prewarm: %s ready", name)
+        except Exception as e:  # missing data or engines: the page reports it when asked
+            log.info("prewarm: %s skipped (%s)", name, type(e).__name__)
+            if name == "city":
+                break
 
 
 @app.get("/api/{rest:path}")
