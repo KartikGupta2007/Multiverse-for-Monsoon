@@ -35,11 +35,16 @@ normalisation comes from the training years only; nothing from 2022 onward is us
 
 ## Train
 ```bash
-.venv/bin/python -m monsoon.train            # writes weights/model.pt and weights/model.json
+.venv/bin/python -m monsoon.train --out weights/members/v0cal
+.venv/bin/python -m monsoon.train --out weights/members/G --heavy-weight 2 --var-weight 0.1
 ```
-Options: `--width 96 --depth 8 --epochs 12,4,4 --rollouts 1,4,8`. Training is in stages: one-step training, then
-rollout fine-tuning with gradients through several steps, so errors do not drift. The validation years pick the
-checkpoint. The trained weights are committed in `weights/`, so you can skip this step.
+Each run writes `model.pt` (weights) and `model.json` (architecture and normalisation, training years only) into its
+`--out` folder. Training is in stages: one-step training, then rollout fine-tuning with gradients through several
+steps (`--rollouts 1,4,8`), so errors do not drift. `--heavy-weight` adds rain loss where the truth is above 10 mm/day;
+`--var-weight` matches the spatial spread so maps stay sharp. The validation years pick each checkpoint.
+
+The shipped model is a small ensemble: `weights/ensemble.json` lists the member folders, and the server averages
+their rollouts with fixed equal weights. The trained weights are committed in `weights/`, so you can skip this step.
 
 ## Run the server
 ```bash
@@ -95,7 +100,7 @@ The impact thresholds (`impact/params.npz`) are committed. To rebuild them from 
 |---|---|
 | `serve.py` | HTTP server for the grader (`/health`, `/simulate`) |
 | `monsoon/` | The core: `rollout.py` (the one entry point), `model.py`, `train.py`, `data.py` (loader, training side only), `regions.py` (masks and shocks) |
-| `weights/` | Trained weights and the two static fields (`static.npz`: land-sea mask, orography) |
+| `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
 | `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected |
 | `dashboard/` | Streamlit dashboard, separate from the server code |
