@@ -80,7 +80,7 @@ Act on what it prints (issues addressed to you first), then continue your task.
 - `bridge/`, `impact/` and plotting code must never be reachable from a file that contains the route.
 
 ## D12: Submission root is `multiverse/`
-The public submission repo is built from `multiverse/` as its root, never from the WEATHER root (D8).
+The public submission repo is built from `multiverse/` as its root, never from the repo root (D8).
 - Code that `bridge/` needs from `../twin` is copied into `bridge/` at that point, offline engines only.
 - That copy never includes the weather downloaders (`twin/met.py`, `twin/national/data.py`).
 
@@ -170,8 +170,9 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - The remaining static layers are allowed under D14: DEM, WorldCover 2021, WorldPop 2020, OSM, BBMP drains, wards.
 
 ## D23: The GitHub repo is renamed to `practice_DF`
-- New address: `https://github.com/KartikGupta2007/practice_DF` (private). GitHub redirects the old `WEATHER` URLs,
+- New address: `https://github.com/KartikGupta2007/practice_DF` (private). GitHub redirects the old URLs,
   but every clone must point at the new one:
   `git remote set-url origin https://github.com/KartikGupta2007/practice_DF.git`
 - `team/watch.py` and `team/bootstrap_issues.sh` use the new name. Restart your watcher after `git pull`.
-- The prompt files still mention the old name on purpose (prompts are never edited); the redirect covers them.
+- The prompt files use the new name too (changed at the request of Data Claude's human; this replaces the earlier
+  'prompts are never edited' note).
