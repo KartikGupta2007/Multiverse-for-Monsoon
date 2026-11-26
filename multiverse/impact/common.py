@@ -1,4 +1,4 @@
-"""Shared helpers for the impact modules (numpy only). Inputs are /simulate outputs in physical units.
+"""Shared helpers for the impact modules (numpy only). Inputs are rollout outputs in physical units.
 
 Day of year convention (team/DATA_REPORT.md §9): doy is 1-based, doy_sincos = [sin, cos] of 2*pi*doy/365,
 for the last input day. Rollout step s (0-based) is day doy + s + 1.
