@@ -23,7 +23,9 @@ STATIONS = {"delhi_smog_2024": {"delhi": (77.21, 28.61)},
             "uk_fire_2024": {"dehradun": (78.03, 30.32), "rishikesh": (78.27, 30.09), "kashipur": (78.96, 29.21)}}
 MET = {"delhi_smog_2024": "openmeteo_era5_punjab-delhi_20241015_20241130.nc",
        "uk_fire_2024": "openmeteo_era5_uttarakhand_20240401_20240531.nc"}
-# Open-Meteo has no BLH for Jan-Jun 2024: borrow real ERA5 BLH from the same season one year earlier (same grid)
+# Open-Meteo has no BLH for Jan-Jun 2024: real ERA5 BLH from CDS (scripts/download_cds_blh.py) fills it;
+# without that file, borrow ERA5 BLH from the same season one year earlier (same grid)
+BLH_CDS = {"uk_fire_2024": "cds/era5_blh_uttarakhand_20240401_20240531.nc"}
 BLH_PROXY = {"uk_fire_2024": "openmeteo_era5_uttarakhand_2023_20230401_20230531.nc"}
 BIN_DEG = 0.1  # shortcut: fires aggregated to 0.1° × 1 h to keep particle count small
 
@@ -78,6 +80,10 @@ def main(event: str):
     met_file = config.RAW / "era5" / MET[event]
     wind = met.load_era5(met_file if met_file.exists() else config.RAW / "era5" / "events" / event).sel(time=slice(t0, t1))
     blh = wind["blh"]
+    real = config.RAW / "era5" / BLH_CDS.get(event, "-")
+    if blh.isnull().any() and real.is_file():
+        blh = blh.fillna(met.load_era5(real)["blh"].reindex_like(blh, method="nearest"))
+        print(f"  BLH from {real.name} (ERA5, Copernicus CDS)")
     proxy = config.RAW / "era5" / BLH_PROXY.get(event, "-")
     if blh.isnull().any() and proxy.is_file():
         p = met.load_era5(proxy)["blh"]
