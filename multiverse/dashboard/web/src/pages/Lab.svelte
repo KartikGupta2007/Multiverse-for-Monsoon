@@ -1,0 +1,239 @@
+<script lang="ts">
+  import * as maplibregl from 'maplibre-gl'
+  import { onDestroy } from 'svelte'
+  import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode, TerraDrawLineStringMode, TerraDrawRenderMode } from 'terra-draw'
+  import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
+  import CityMap from '../ui/CityMap.svelte'
+  import Slider from '../ui/Slider.svelte'
+  import TwinRain from '../ui/TwinRain.svelte'
+  import Missing from '../ui/Missing.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import { City3D, type Kind } from '../lib/city3d'
+  import { api, fmt } from '../lib/api'
+  import { addCityLines, setGeo, setImage } from '../lib/maplayers'
+
+  type Tool = 'houses' | 'factory' | 'road' | 'trees' | 'fire' | 'lake' | 'drain'
+  const TOOLS: { k: Tool; name: string; how: string }[] = [
+    { k: 'houses', name: 'Houses', how: 'Draw an area. Houses fill it; any lake, drain or green cover under it is lost.' },
+    { k: 'factory', name: 'Factory', how: 'Draw an area. Sheds fill it and a smoke source is added.' },
+    { k: 'road', name: 'Road', how: 'Click along the route, double-click to finish.' },
+    { k: 'trees', name: 'Trees', how: 'Draw an area to plant.' },
+    { k: 'fire', name: 'Fire', how: 'Draw the burned area. Burned ground sheds more water.' },
+    { k: 'lake', name: 'Fill a lake', how: 'Click a lake on the map. It is filled and built on.' },
+    { k: 'drain', name: 'Narrow a drain', how: 'Set the cut below, then click a drain line.' },
+  ]
+  interface Item { id: number; label: string; edit: any; kind?: Kind; ring?: [number, number][]; fx?: any }
+
+  let map: maplibregl.Map | undefined
+  let city: City3D | undefined
+  let draw: TerraDraw | undefined
+  let tool = $state<Tool | null>(null)
+  let items = $state<Item[]>([])
+  let nextId = 1
+  let pm = $state(5), ndvi = $state(0.3), fuel = $state<'forest' | 'rice_straw'>('forest'), cut = $state(40)
+  let rain = $state(150), hours = $state(24), roof = $state(0)
+  let res = $state<any>(null), err = $state<unknown>(null), busy = $state(false)
+  let view = $state('flood_after')
+  let warn = $state('')
+  let vectors: any
+
+  const ring = (f: any): [number, number][] => (f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates)
+  const ha = (r: [number, number][]) => {
+    let a = 0; const k = 111320 * Math.cos((r[0][1] * Math.PI) / 180)
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] * k) * (r[i][1] * 110574) - (r[i][0] * k) * (r[j][1] * 110574)
+    return Math.abs(a / 2) / 1e4
+  }
+
+  function add(it: Omit<Item, 'id'>) {
+    const item = { ...it, id: nextId++ }
+    items = [...items, item]
+    if (item.kind && item.ring) city?.add({ id: item.id, kind: item.kind, ring: item.ring })
+    paintFx()
+  }
+  function remove(id: number) { items = items.filter((i) => i.id !== id); city?.remove(id); paintFx() }
+  function clearAll() { for (const i of items) city?.remove(i.id); items = []; paintFx(); res = null; for (const k of ['flood_after', 'flood_before', 'flood_change', 'surface_temp', 'greenness']) map && setImage(map, k, null) }
+
+  function paintFx() {
+    if (!map) return
+    setGeo(map, 'labfx', { type: 'FeatureCollection', features: items.filter((i) => i.fx).map((i) => i.fx) })
+  }
+
+  function finished(id: string | number) {
+    const f = draw!.getSnapshotFeature(id) as any
+    draw!.removeFeatures([id])
+    if (!f || !tool) return
+    const g = f.geometry, r = ring(f)
+    if (tool === 'road') {
+      add({ label: `Road, ${fmt(lineKm(r), 1)} km`, edit: { type: 'build', kind: 'road', geom: g }, fx: { type: 'Feature', properties: { k: 'road' }, geometry: g } })
+      return
+    }
+    const area = `${fmt(ha(r), 1)} ha`
+    if (tool === 'houses') add({ label: `Houses on ${area}`, edit: { type: 'build', kind: 'residential', geom: g }, kind: 'residential', ring: r, fx: { type: 'Feature', properties: { k: 'built' }, geometry: g } })
+    if (tool === 'factory') add({ label: `Factory on ${area}, ${pm} kg PM2.5 per hour`, edit: { type: 'build', kind: 'factory', pm25_kg_h: pm, geom: g }, kind: 'factory', ring: r, fx: { type: 'Feature', properties: { k: 'built' }, geometry: g } })
+    if (tool === 'trees') add({ label: `Trees on ${area}, greenness +${ndvi}`, edit: { type: 'plant_trees', ndvi_add: ndvi, geom: g }, kind: 'trees', ring: r })
+    if (tool === 'fire') add({ label: `Fire on ${area}, ${fuel === 'forest' ? 'forest' : 'rice straw'}`, edit: { type: 'burn', fuel, geom: g }, fx: { type: 'Feature', properties: { k: 'burn' }, geometry: g } })
+  }
+  const lineKm = (r: [number, number][]) => r.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - r[i][0]) * 111.32 * Math.cos((p[1] * Math.PI) / 180), (p[1] - r[i][1]) * 110.57), 0)
+
+  function pick(t: Tool) {
+    tool = tool === t ? null : t
+    warn = ''
+    if (!draw) return
+    draw.setMode(tool === 'road' ? 'linestring' : tool && tool !== 'lake' && tool !== 'drain' ? 'polygon' : 'static')
+    map!.getCanvas().style.cursor = tool === 'lake' || tool === 'drain' ? 'crosshair' : ''
+  }
+
+  function ready(m: maplibregl.Map) {
+    map = m
+    city = new City3D([77.6, 12.97])
+    api('city/vectors').then((v) => {
+      vectors = v
+      addCityLines(m, v)
+      m.addLayer(city!)
+      m.addSource('labfx', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addLayer({ id: 'labfx-fill', type: 'fill', source: 'labfx', filter: ['!=', ['get', 'k'], 'road'], paint: { 'fill-color': ['match', ['get', 'k'], 'burn', '#3b2b22', 'drain', '#c73a1d', '#d9c7aa'], 'fill-opacity': ['match', ['get', 'k'], 'burn', 0.55, 0.7] } }, 'city3d')
+      m.addLayer({ id: 'labfx-line', type: 'line', source: 'labfx', paint: { 'line-color': ['match', ['get', 'k'], 'road', '#3a4047', 'drain', '#c73a1d', '#8d7a5c'], 'line-width': ['match', ['get', 'k'], 'road', 7, 'drain', 4, 1] } }, 'city3d')
+      m.on('click', (e) => {
+        if (tool === 'lake') {
+          const f = m.queryRenderedFeatures(e.point, { layers: ['lakes'] })[0] as any
+          if (!f) { warn = 'No mapped lake there. Click inside a teal lake.'; return }
+          const p = f.properties, geo = vectors.lakes.features.find((x: any) => x.properties.id === p.id)?.geometry ?? f.geometry
+          const r = geo.type === 'Polygon' ? geo.coordinates[0] : geo.coordinates[0][0]
+          if (items.some((i) => i.edit.type === 'remove_lake' && i.edit.id === p.id)) return
+          add({ label: `Fill ${p.name}, ${fmt(ha(r), 1)} ha`, edit: { type: 'remove_lake', id: p.id, replace_with: 'built' }, kind: 'residential', ring: r, fx: { type: 'Feature', properties: { k: 'built' }, geometry: geo } })
+          warn = ''
+        }
+        if (tool === 'drain') {
+          const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['drains'] })[0] as any
+          if (!f) { warn = 'No drain there. Zoom in and click on a blue line.'; return }
+          const p = f.properties
+          add({ label: `${p.name || 'Drain'} #${p.id}, ${cut}% narrower`, edit: { type: 'narrow_drain', id: p.id, pct: cut }, fx: { type: 'Feature', properties: { k: 'drain' }, geometry: f.geometry } })
+          warn = ''
+        }
+      })
+    }).catch((e) => (err = e))
+    draw = new TerraDraw({
+      adapter: new TerraDrawMapLibreGLAdapter({ map: m }),
+      modes: [new TerraDrawPolygonMode({ styles: { fillColor: '#f3a712', fillOpacity: 0.25, outlineColor: '#07303a', outlineWidth: 2, closingPointColor: '#07303a', editedPointColor: '#07303a' } as any }),
+        new TerraDrawLineStringMode({ styles: { lineStringColor: '#07303a', lineStringWidth: 4 } as any }), new TerraDrawRectangleMode(), new TerraDrawRenderMode({ modeName: 'static', styles: {} })],
+    })
+    draw.start()
+    draw.on('finish', (id) => finished(id))
+  }
+
+  async function run() {
+    busy = true; err = null
+    const extra = roof ? [{ type: 'cool_roof', albedo_add: roof }] : []
+    try {
+      res = await api('scenario/run', { edits: [...items.map((i) => i.edit), ...extra], rain_mm: rain, duration_h: hours })
+      view = res.maps.flood_change ? 'flood_change' : 'flood_after'
+      show()
+    } catch (e) { err = e } finally { busy = false }
+  }
+  function show() { if (!map || !res) return; for (const k of Object.keys(res.maps)) setImage(map, k, k === view ? res.maps[k] : null, 0.85) }
+  $effect(() => { view; show() })
+
+  const VIEWS: Record<string, string> = { flood_change: 'Water change', flood_after: 'Water after', flood_before: 'Water before', surface_temp: 'Surface temperature', greenness: 'Greenness' }
+  const current = $derived(TOOLS.find((t) => t.k === tool))
+  onDestroy(() => { try { draw?.stop() } catch {} })
+</script>
+
+<div class="tool">
+  <aside class="side">
+    <div>
+      <h1>Decision lab</h1>
+      <p class="lead">Change Bengaluru, then run the same storm on the old city and the new one.</p>
+    </div>
+
+    <div class="stack">
+      <span class="label" id="tools-l">Place on the map</span>
+      <div class="tools" role="group" aria-labelledby="tools-l">
+        {#each TOOLS as t}
+          <button aria-pressed={tool === t.k} onclick={() => pick(t.k)}><Icon name={t.k === 'houses' ? 'houses' : t.k} /><span>{t.name}</span></button>
+        {/each}
+      </div>
+      {#if current}<p class="hint">{current.how}</p>{/if}
+      {#if tool === 'factory'}<Slider label="PM2.5 from the chimney" bind:value={pm} min={0.5} max={50} step={0.5} unit="kg/h" ticks={[0.5, 25, 50]} />{/if}
+      {#if tool === 'trees'}<Slider label="Greenness added (NDVI)" bind:value={ndvi} min={0.05} max={0.6} step={0.05} ticks={[0.05, 0.3, 0.6]} />{/if}
+      {#if tool === 'fire'}<div class="seg"><button aria-pressed={fuel === 'forest'} onclick={() => (fuel = 'forest')}>Forest</button><button aria-pressed={fuel === 'rice_straw'} onclick={() => (fuel = 'rice_straw')}>Rice straw</button></div>{/if}
+      {#if tool === 'drain'}<Slider label="Width cut" bind:value={cut} min={10} max={80} step={5} unit="%" ticks={[10, 40, 80]} />{/if}
+      {#if warn}<p class="err">{warn}</p>{/if}
+    </div>
+
+    <div class="stack">
+      <span class="label">Changes</span>
+      {#if items.length}
+        <ul class="items">
+          {#each items as i (i.id)}
+            <li><span>{i.label}</span><button aria-label="Remove {i.label}" onclick={() => remove(i.id)}><Icon name="close" /></button></li>
+          {/each}
+        </ul>
+        <button class="btn line small" onclick={clearAll}>Remove all changes</button>
+      {:else}
+        <p class="hint">Nothing changed yet. Running now gives today's city.</p>
+      {/if}
+    </div>
+
+    <div class="stack">
+      <span class="label">Weather for both runs</span>
+      <Slider label="Storm rain" bind:value={rain} min={10} max={400} step={10} unit="mm" ticks={[10, 200, 400]} />
+      <Slider label="Storm duration" bind:value={hours} min={1} max={72} unit="h" ticks={[1, 24, 72]} />
+      <TwinRain onuse={(mm) => (rain = mm)} />
+      <Slider label="Cool roofs, albedo added" bind:value={roof} min={0} max={0.6} step={0.05} ticks={[0, 0.3, 0.6]} />
+    </div>
+
+    <button class="btn" onclick={run} disabled={busy}>{busy ? 'Running both cities…' : 'Run the storm'}</button>
+    {#if busy}<p class="hint" role="status">Two sets of 10 flood runs plus surface heat and greenness. The first run takes about a minute.</p>{/if}
+    {#if err}<Missing error={err} what="The scenario" />{/if}
+
+    {#if res}
+      <table class="impact">
+        <thead><tr><th>Measure</th><th>Today</th><th>Changed</th></tr></thead>
+        <tbody>
+          {#each res.table.filter((r: any) => r.after != null) as r}
+            {@const d = /°C|\(m\)/.test(r.metric) ? 2 : 0}
+            <tr><th scope="row">{r.metric}</th><td>{r.before == null ? 'not run' : fmt(r.before, d)}</td>
+              <td class:up={r.delta > 0} class:down={r.delta < 0}>{fmt(r.after, d)}{#if r.delta != null && r.delta !== 0}<small>{r.delta > 0 ? '+' : ''}{fmt(r.delta, d)}</small>{/if}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if res.notes.length}
+        <div class="stack"><span class="label">What the engines report</span><ul class="notes">{#each res.notes as n}<li>{n}</li>{/each}</ul></div>
+      {/if}
+    {/if}
+  </aside>
+  <div class="main">
+    <CityMap onready={ready} zoom={12.6} pitch={58} center={[77.66, 12.93]} />
+    {#if res && Object.keys(res.maps).length}
+      <div class="over views">
+        <span class="label">Map shows</span>
+        <div class="seg">{#each Object.keys(VIEWS).filter((k) => res.maps[k]) as k}<button aria-pressed={view === k} onclick={() => (view = k)}>{VIEWS[k]}</button>{/each}</div>
+        {#if view === 'flood_change' || view === 'surface_temp'}<p class="hint">Red is more than today, blue is less.</p>{/if}
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #8fb0b6; border: 1px solid #8fb0b6; }
+  .tools button { display: grid; justify-items: center; gap: 4px; padding: 10px 2px 8px; min-height: 72px; border: 0; background: #fff; cursor: pointer; font-size: .9rem; line-height: 1.1; font-weight: 520; transition: background-color .15s, color .15s; }
+  .tools button:last-child { grid-column: span 2; }
+  .tools button:hover { background: #e7f2f2; }
+  .tools button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .items { border-top: 1px solid var(--line); }
+  .items li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 6px 0 6px 2px; line-height: 1.3; }
+  .items button { flex: none; width: 40px; height: 40px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; transition: background-color .15s; }
+  .items button:hover { background: #fbe9e3; color: var(--vermilion); }
+  .impact { border-collapse: collapse; width: 100%; font-size: 1rem; }
+  .impact th, .impact td { border-bottom: 1px solid var(--line); padding: 8px 4px; text-align: right; vertical-align: top; line-height: 1.25; }
+  .impact th[scope='row'], .impact thead th:first-child { text-align: left; font-weight: 500; }
+  .impact thead th { font-weight: 600; color: var(--ink-2); font-size: .92rem; }
+  .impact td { font-weight: 620; }
+  .impact small { display: block; font-size: .85rem; }
+  .impact .up small { color: var(--vermilion); }
+  .impact .down small { color: var(--leaf); }
+  .notes { display: grid; gap: 8px; }
+  .notes li { background: #f2f7f6; padding: 8px 10px; line-height: 1.38; font-size: .97rem; }
+  .views { left: 16px; top: 16px; display: grid; gap: 8px; max-width: calc(100% - 90px); }
+  .views .seg button { font-size: .95rem; padding: 4px 12px; }
+</style>
