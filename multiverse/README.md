@@ -31,10 +31,11 @@ Without `gh`, download `india_climate_train.nc`, `stats.json` and `SHA256SUMS.tx
 https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/tag/v1.0.0 into `data/`.
 
 Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. Every statistic, threshold and
-normalisation comes from the training years only; nothing from 2022 onward is used.
+normalisation comes from the training years only. The validation years only pick checkpoints and ensemble members and
+fit the rain factors. Nothing from 2022 onward is used.
 
 ## Train
-The shipped model averages two members. To rebuild them:
+The shipped model (`monsoon-cnn-ens3`) averages three members. To rebuild them:
 ```bash
 # member 1: the base model plus a per-lead rain factor
 .venv/bin/python -m monsoon.train --out weights/members/v0cal --name monsoon-cnn-v0
@@ -45,7 +46,12 @@ MONSOON_WEIGHTS=weights/members/v0cal .venv/bin/python -m eval.rain_calibration 
 # member 2: extra weight on heavy rain, plus anti-blur
 .venv/bin/python -m monsoon.train --out weights/members/G --name G_heavy2_var01 --heavy-weight 2 --var-weight 0.1
 
-# score the ensemble (weights/ensemble.json lists both folders) on the validation years
+# member 3: wider network, extra weight on heavy rain, anti-blur, plus its own per-lead rain factor
+.venv/bin/python -m monsoon.train --out weights/members/H --name H_w128 --width 128 --heavy-weight 2 --var-weight 0.1
+MONSOON_WEIGHTS=weights/members/H .venv/bin/python -m eval.rain_calibration --target monsoon.rollout:simulate
+#   then copy the reported per-lead factor list into weights/members/H/model.json as "tp_factor"
+
+# score the ensemble (weights/ensemble.json lists the three folders) on the validation years
 .venv/bin/python -m eval.run --target monsoon.rollout:simulate --split val
 ```
 Each run writes `model.pt` (weights) and `model.json` (architecture and normalisation, training years only) into its
@@ -108,6 +114,26 @@ The impact thresholds (`impact/params.npz`) are committed. To rebuild them from 
 `.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
 `.venv/bin/python -m impact.sanity`.
 
+## City extensions (optional)
+The dashboard's **City zoom** tab takes the twin's own rollout down to street level: rain in the Bengaluru cell
+drives a 30 m flood map with the people and buildings exposed, the cell's air temperature drives a city heat map, and
+the twin's winds carry fire smoke (PM2.5 and AQI).
+
+- **Engines.** They live in `bridge/engines/`. They are offline copies of our earlier India Climate Twin engines,
+  built in this same hackathon, with no downloaders and no credentials.
+- **Dependencies.** On the dashboard machine only, never for the server:
+  `uv pip install --python .venv/bin/python -r bridge/requirements.txt` (geopandas, rasterio, shapely, pysheds and
+  others).
+- **City data.** The static city layers are not in git: DEM, BBMP drains, lakes, OSM buildings, WorldPop Bengaluru,
+  land cover and MODIS NDVI. Point `MONSOON_CITY_DATA` at a folder that holds `raw/` and `processed/`, or put that
+  folder at `data/` next to `multiverse/` (the default):
+  ```bash
+  export MONSOON_CITY_DATA=/path/to/city_data     # contains raw/ and processed/
+  .venv/bin/streamlit run dashboard/app.py
+  ```
+- **Without the city data,** every other tab works as usual (Timeline Prime, Multiverse, Impact, Science checks);
+  only City zoom needs these layers.
+
 ## Repo layout
 | Path | What |
 |---|---|
@@ -115,7 +141,7 @@ The impact thresholds (`impact/params.npz`) are committed. To rebuild them from 
 | `monsoon/` | The core: `rollout.py` (the one entry point), `model.py`, `train.py`, `data.py` (loader, training side only), `regions.py` (masks and shocks) |
 | `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
-| `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected |
+| `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected; the vendored engines are in `bridge/engines/` |
 | `dashboard/` | Streamlit dashboard, separate from the server code |
 | `eval/` | Local grader: rule-picked windows, baselines, metrics |
 | `tools/` | Sandbox test, repo scan, population build script |
