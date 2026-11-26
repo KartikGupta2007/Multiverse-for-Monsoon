@@ -79,6 +79,7 @@ class Layers:
     assets: gpd.GeoDataFrame
     sources: list = field(default_factory=list)
     meta: dict = field(default_factory=dict)
+    drain_cuts: list = field(default_factory=list)  # {"id", "geom", "factor"}: capacity cut only under a footprint
     buildings: np.ndarray | None = None   # OSM buildings per cell (count), None if not built
     population: np.ndarray | None = None  # WorldPop 2020 people per cell, None if not built
 
@@ -398,10 +399,11 @@ def _build(L: Layers, e) -> list[str]:
         L.lake_id[covered] = 0
         notes.append(f"Jheel '{row['name']}' ke upar: {_ha(L, covered):.1f} ha bhara, storage −{lost:,.0f} m³ "
                      f"(ye paani ab aas-paas phailega)")
-    hit = L.drains[L.drains.intersects(_geom(e["geom"]))].index
-    if len(hit):
-        notes.append("Naale ke upar construction — width aadhi:")
-        notes += _scale_drains(L, hit, 1 - ENCROACH_DRAIN_FRAC)
+    hit = L.drains[L.drains.intersects(_geom(e["geom"]))]
+    for did, name in zip(hit["id"], hit["name"]):  # only the stretch under the footprint loses capacity
+        L.drain_cuts.append({"id": int(did), "geom": _geom(e["geom"]), "factor": 1 - ENCROACH_DRAIN_FRAC})
+        notes.append(f"Naale ke upar construction: {name or f'Naala #{did}'} — footprint ke neeche capacity "
+                     f"{100 * (1 - ENCROACH_DRAIN_FRAC):.0f}%")
     veg = m & (L.ndvi > 0.4)
     if veg.any():
         notes.append(f"Hariyali hategi: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}")
@@ -432,9 +434,10 @@ def _remove_lake(L: Layers, e) -> list[str]:
 def _plant_trees(L: Layers, e) -> list[str]:
     m = _mask(L, e.get("geom"))
     add = float(e.get("ndvi_add", 0.3))
-    open_land = m & (L.lulc != BUILT) & (L.lake_id == 0)
+    dry = (L.lulc != WATER) & (L.lake_id == 0)
+    open_land = m & dry & (L.lulc != BUILT)
     L.lulc[open_land] = TREE
-    L.ndvi[m] = np.clip(L.ndvi[m] + add, -1, 0.9)
+    L.ndvi[m & dry] = np.clip(L.ndvi[m & dry] + add, -1, 0.9)  # street trees on built cells, nothing on water
     return [f"Ped lagaye: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (khuli zameen {_ha(L, open_land):.1f} ha → jungle, CN ~70)"]
 
 

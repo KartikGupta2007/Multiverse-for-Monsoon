@@ -145,8 +145,9 @@ def run(sources, wind, blh, bbox, hours=48, res_deg=0.05, n_per_source=100, seed
 
 
 # CPCB 24-h PM2.5 bands: (C_lo, C_hi, I_lo, I_hi). Severe upper conc 380 as in the CPCB AQI calculator sheet.
-_CPCB = np.array([(0, 30, 0, 50), (31, 60, 51, 100), (61, 90, 101, 200), (91, 120, 201, 300),
-                  (121, 250, 301, 400), (251, 380, 401, 500)], float)
+# CPCB 24-h PM2.5 bands, edges made continuous (the published table's 30/31 gaps made AQI jump downwards)
+_CPCB = np.array([(0, 30, 0, 50), (30, 60, 50, 100), (60, 90, 100, 200), (90, 120, 200, 300),
+                  (120, 250, 300, 400), (250, 380, 400, 500)], float)
 
 
 def aqi_pm25(pm25):

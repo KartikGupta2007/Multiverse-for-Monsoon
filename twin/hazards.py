@@ -1,5 +1,7 @@
 """National hazard layers from the forecast and the observed season.
 
+heatwave uses the IMD plains criteria everywhere (coastal 37 °C and hill 30 °C thresholds not applied yet).
+
 - hazard_outlook: heavy-rain and heatwave chance for the next days, from the 10 UNet members (IMD definitions).
 - kharif_stress: season-to-date crop water stress (FAO-33 yield-loss proxy) from observed IMD rain/temperature.
 Screening products for prioritising attention, not official IMD warnings.
@@ -11,6 +13,8 @@ import xarray as xr
 from twin import config
 
 HEAVY_MM, VERY_HEAVY_MM = 64.5, 115.6  # IMD rainfall categories (mm/day)
+# rough: kharif crop duration from sowing (FAO-56 Table 11 typical lengths); the season ends there
+SEASON_DAYS = {"rice": 120, "soybean": 100, "maize": 110, "cotton": 160, "groundnut": 110, "sugarcane": 365, "wheat": 120}
 
 
 def tmax_normal() -> xr.DataArray:
@@ -34,6 +38,7 @@ def hazard_outlook(date: str, days: int = 3, forecaster=None) -> list[dict]:
 
     fc = (forecaster or Forecaster.load()).forecast(load_state(date), days=days, members=10)
     normal = tmax_normal()
+    land = fc["rain"].isel(member=0, lead=0).notnull()  # ocean / outside India stays NaN, not "0 % chance"
     out = []
     for i in range(days):
         f = fc.isel(lead=i)
@@ -41,9 +46,10 @@ def hazard_outlook(date: str, days: int = 3, forecaster=None) -> list[dict]:
         n = normal.sel(doy=min(valid.day_of_year, normal.sizes["doy"])).values
         hw = heat.heatwave(f["tmax"].values, n)
         out.append({"lead": i + 1, "valid": str(valid.date()),
-                    "heavy_rain": (f["rain"] >= HEAVY_MM).mean("member"),
-                    "very_heavy_rain": (f["rain"] >= VERY_HEAVY_MM).mean("member"),
-                    "heatwave": xr.DataArray(np.nanmean(hw >= 1, axis=0), coords=f["rain"].isel(member=0).coords)})
+                    "heavy_rain": (f["rain"] >= HEAVY_MM).mean("member").where(land),
+                    "very_heavy_rain": (f["rain"] >= VERY_HEAVY_MM).mean("member").where(land),
+                    "heatwave": xr.DataArray(np.nanmean(hw >= 1, axis=0),
+                                             coords=f["rain"].isel(member=0).coords).where(land)})
     return out
 
 
@@ -60,7 +66,12 @@ def kharif_stress(end: str, crop: str = "rice", sow: str = "06-15", soil_cap_mm:
     s = pd.Timestamp(f"{e.year}-{sow}")
     if e <= s:
         raise ValueError(f"{end} is before sowing ({s.date()})")
+    e = min(e, s + pd.Timedelta(days=SEASON_DAYS.get(crop, 120) - 1))  # post-harvest dry months are not crop stress
     ds = load_period(str(s.date()), str(e.date()))
+    land = np.isfinite(ds["rain"]).any("time")
+    missing = [str(t)[:10] for t in ds["time"].values if int((ds["rain"].sel(time=t).notnull() & land).sum()) == 0]
+    if missing:  # an unpublished rain day must not count as a dry day
+        raise ValueError(f"IMD rain missing for {missing}; refresh data or end the season earlier")
     lat = ds["lat"].values[:, None]
     # a day IMD has not published (real-time gaps) takes that cell's season mean temperature
     tx, tn = (np.where(np.isnan(a), np.nanmean(a, axis=0), a) for a in (ds["tmax"].values, ds["tmin"].values))

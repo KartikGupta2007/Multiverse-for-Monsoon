@@ -140,14 +140,16 @@ def test_train_and_evaluate_pipeline_tiny(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "MODELS", tmp_path)
     monkeypatch.setattr(evaluate, "OUTPUTS", tmp_path)
     monkeypatch.setattr(evaluate.Forecaster, "load", classmethod(
-        lambda cls, device="cpu": forecast.Forecaster(torch.load(tmp_path / "unet.pt", weights_only=True), device)))
+        lambda cls, path=None, device="cpu": forecast.Forecaster(torch.load(tmp_path / "unet.pt", weights_only=True), device)))
     monkeypatch.setattr(sys, "argv", ["train", "--epochs", "1", "--device", "cpu", "--batch", "512", "--base", "8"])
     train.main()
     monkeypatch.setattr(sys, "argv", ["evaluate", "--members", "2", "--stride", "60", "--device", "cpu"])
     evaluate.main()
     df = pd.read_csv(tmp_path / "metrics.csv")
-    assert list(df.columns) == ["var", "lead", "model", "mae", "rmse", "skill_vs_persistence", "skill_vs_climatology"]
-    assert len(df) == 3 * 3 * 3 and df["mae"].notna().all()
+    assert list(df.columns) == ["var", "lead", "model", "mae", "rmse", "skill_vs_persistence", "skill_vs_climatology",
+                                "skill_vs_zero_rain", "skill_vs_median_climatology"]
+    assert {"zero_rain", "median_climatology"} <= set(df[df["var"] == "rain"]["model"])
+    assert len(df) == 3 * 3 * 3 + 2 * 3  # + zero_rain and median_climatology for rain, 3 leads and df["mae"].notna().all()
     assert np.allclose(df.loc[df.model == "persistence", "skill_vs_persistence"], 0)
 
 

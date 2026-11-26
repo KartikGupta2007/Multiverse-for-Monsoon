@@ -30,7 +30,7 @@ def current_coefs() -> dict:
 
 def _lst_anom(L, c):
     """LST anomaly per cell. Water cells ignore NDVI/imperv/albedo (their temperature is set by evaporation)."""
-    water = L.lulc == WATER
+    water = (L.lulc == WATER) | (np.asarray(getattr(L, "lake_id", 0)) > 0)  # same definition as calibrate_heat.py
     land = c["ndvi"] * L.ndvi + c["imperv"] * L.imperv + c["albedo"] * L.albedo
     return np.where(water, c["imperv"] + c["water"], land)
 

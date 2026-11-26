@@ -57,6 +57,7 @@ def runoff_mm(P_mm, cn) -> np.ndarray:
 def _cache_path(layers) -> "config.Path":
     h = hashlib.md5(layers.dem.tobytes())
     h.update(str(list(layers.transform)).encode())
+    h.update(f"{STREAM_MIN_AREA_M2}|{UNIT_TILE_M}".encode())
     h.update(layers.drains.geometry.to_wkb().sum() if len(layers.drains) else b"")
     return config.PROCESSED / f"hydro_v2_{h.hexdigest()[:12]}.npz"
 
@@ -206,12 +207,19 @@ def unit_capacity(layers, hydro: Hydro) -> np.ndarray:
     """Outflow capacity m³/s per unit = biggest drain crossing it (current, possibly edited widths)."""
     cap = np.full(hydro.n_units, DEFAULT_CAPACITY)
     has_drain = np.zeros(hydro.n_units, bool)
+    cuts = {}  # drain id -> [(units under a construction footprint, factor)]
+    for cut in getattr(layers, "drain_cuts", []):
+        m = features.geometry_mask([cut["geom"]], out_shape=hydro.unit.shape, transform=layers.transform,
+                                   invert=True, all_touched=True)
+        cuts.setdefault(int(cut["id"]), []).append((np.unique(hydro.unit[m & (hydro.unit >= 0)]), cut["factor"]))
     for did, w, d, v in zip(layers.drains["id"], layers.drains["width_m"], layers.drains["depth_m"],
                             layers.drains["velocity_ms"]):
         units = hydro.drain_units.get(int(did))
         if units is None or not len(units):
             continue
-        c = w * d * v
+        c = np.full(len(units), w * d * v)
+        for under, f in cuts.get(int(did), []):
+            c[np.isin(units, under)] *= f
         cap[units] = np.where(has_drain[units], np.maximum(cap[units], c), c)
         has_drain[units] = True
     return cap

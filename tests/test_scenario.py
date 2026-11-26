@@ -272,3 +272,31 @@ def test_parse_text_falls_back_to_rules_without_api(monkeypatch):
     edits = scenario.parse_text("temperature 2 degree badhao")
     assert edits == [{"target": "forcing", "var": "tmax", "op": "add", "value": 2.0}]
     assert scenario.parse_text.last_model.startswith("rules")
+
+
+@pytest.mark.parametrize("text, expect", [
+    # each keyword stays in its own clause (audit cases)
+    ("what if we remove bellandur lake", [{"type": "remove_lake", "name": "Bellandur", "replace_with": "built"}]),
+    ("bellandur jheel pehle se bhari hai", [{"target": "forcing", "var": "lake_fill", "op": "set", "value": 1.0}]),
+    ("cool roof lagao aur temperature 2 degree badhao",
+     [{"type": "cool_roof", "albedo_add": 0.3}, {"target": "forcing", "var": "tmax", "op": "add", "value": 2.0}]),
+    ("jheel pehle se bhari aur monsoon 10 din late",
+     [{"target": "forcing", "var": "lake_fill", "op": "set", "value": 1.0},
+      {"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": 10.0}]),
+    ("monsoon 10 din late aur 100 mm baarish",
+     [{"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": 10.0},
+      {"target": "forcing", "var": "rain", "op": "set", "value": 100.0}]),
+    ("plant trees in koramangala", [{"type": "plant_trees", "ndvi_add": 0.3, "where": {"type": "ward", "name": "Koramangala"}}]),
+    ("parali 30% zyada", [{"type": "scale_fires", "factor": 1.3}]),
+    ("temperature 2.5 degree badhao", [{"target": "forcing", "var": "tmax", "op": "add", "value": 2.5}]),
+])
+def test_parse_rules_clauses(text, expect):
+    assert scenario.parse_rules(text) == expect
+
+
+def test_parse_rules_asks_instead_of_guessing():
+    ok, rej = scenario.validate(scenario.parse_rules("naale 20% patle karo, mausam badal gaya"))
+    assert not ok and "kaunsa" in rej[0][1]
+    ok, rej = scenario.validate(scenario.parse_rules("Uttarakhand mein jungle ki aag"))
+    assert not ok and "hectare" in rej[0][1]
+    assert scenario.parse_rules("citywide drains 20% narrow")[0]["geom"]["type"] == "Polygon"
