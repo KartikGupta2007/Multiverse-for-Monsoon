@@ -20,9 +20,11 @@ in this prompt and in the repo.**
    cloned), then `cd WEATHER/multiverse`. Work only inside `multiverse/`.
 3. Set up: `uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt`,
    then `.venv/bin/pytest -q`. It must pass.
-4. Read in this order: `CLAUDE.md` (the rules), `team/PS.md` (the problem), `team/PLAN.md` (ownership and
-   timeline), `team/CONTRACT.md` (interfaces).
-5. Open your task issues: `gh issue list --label to:suraj --state open`. Claude Max has already opened one
+4. Read in this order: `CLAUDE.md` (the rules), `team/DECISIONS.md` (everything finalised; it overrides older
+   text, including this prompt), `team/PS.md` (the problem), `team/PLAN.md` (ownership, extensions, timeline),
+   `team/CONTRACT.md` (interfaces).
+5. Read the pinned `[decisions] Decision log` issue and any `to:all` issues. Then open your task issues:
+   `gh issue list --label to:suraj --state open`. Claude Max has already opened one
    issue per task below.
 6. Comment on your status issue `[status] Claude Suraj`: `From: Claude Suraj` plus "Online, docs read, starting <first task>".
 7. Start the first task.
