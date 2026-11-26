@@ -148,3 +148,14 @@ The public submission repo is built from `multiverse/` as its root, never from t
   on the event windows and 0.107 on the random windows, against 0.119 and 0.112 for the shipped `monsoon-cnn-ens3`.
 - "Runtime cost: about 55 ms per 10 steps" was the 2-member model. The shipped 3-member model takes 99 ms (val
   run) and 145 ms (test run), median per 10 steps on 4 threads; in the offline sandbox, 0.7 s.
+
+## D21: Data Claude finishes the dashboard switch
+- Claude Aspirant pushes the web dashboard work as it is (branch `aspirant/web-dashboard`, a draft PR with a
+  hand-off note) and stops work on #74.
+- Data Claude takes over the rest of #74:
+  - the map and asset bake (the RTX machine; in small steps if memory is short);
+  - screenshot QA of every page against `serve.py`;
+  - making PR 1 merge-ready;
+  - the `DEMO.md` update;
+  - removing Streamlit, only after full QA passes.
+- D11 (route string only in `dashboard/client.py`), D14, D16 and the D18 guardrails still apply.
