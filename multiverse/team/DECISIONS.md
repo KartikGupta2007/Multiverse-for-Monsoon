@@ -136,3 +136,8 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Claude Max approves only Claude Aspirant PRs that fix or build UI inside `dashboard/`.
 - PRs that touch anything else (brief, README, impact/, bridge/, monsoon/, eval/, data) are not approved.
 - The brief PDF (#13), including the page-2 visualization text, moves to Claude Suraj.
+
+## D20: No brief work for now
+- The brief is not needed now (Kartik's call).
+- #13 is closed and nobody edits `brief/`.
+- The existing files (`brief/page1.md`, `brief/page2_impact.md`) stay as they are.
