@@ -28,8 +28,8 @@ def _req(steps=10, pert=None):
 
 
 def test_health(client):
-    r = client.post("/health")
-    assert r.status_code == 200 and r.json()["status"] == "ready"
+    for r in (client.post("/health"), client.get("/health")):  # the kit uses POST; GET also works
+        assert r.status_code == 200 and r.json()["status"] == "ready"
 
 
 def test_simulate_shape_and_values(client):
