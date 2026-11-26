@@ -16,11 +16,12 @@
     smoke: () => import('./pages/Smoke.svelte'),
     risk: () => import('./pages/Risk.svelte'),
     past: () => import('./pages/Past.svelte'),
+    validation: () => import('./pages/Validation.svelte'),
   }
   const read = () => { const k = location.hash.replace(/^#\/?/, '').split('?')[0]; return k in pages ? k : '' }
   let route = $state(read())
   const titles: Record<string, string> = { twin: 'Twin', observed: 'Observed', impact: 'Impact', city: 'City zoom', checks: 'Science checks',
-    flood: 'Flood', lab: 'Decision lab', smoke: 'Smoke', risk: 'Risk', past: 'Past' }
+    flood: 'Flood', lab: 'Decision lab', smoke: 'Smoke', risk: 'Risk', past: 'Past', validation: 'Validation' }
   $effect(() => { document.title = route ? `${titles[route]} | Multiverse of Monsoon` : 'Multiverse of Monsoon' })
 </script>
 

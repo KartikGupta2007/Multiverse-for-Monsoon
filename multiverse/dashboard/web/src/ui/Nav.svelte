@@ -1,7 +1,7 @@
 <script lang="ts">
   import { INDIA_PATH } from '../lib/logo'
   let { route }: { route: string } = $props()
-  const links = [['twin', 'Twin'], ['observed', 'Observed'], ['impact', 'Impact'], ['city', 'City zoom'], ['checks', 'Checks']]
+  const links = [['twin', 'Twin'], ['observed', 'Observed'], ['impact', 'Impact'], ['city', 'City zoom'], ['checks', 'Checks'], ['validation', 'Validation']]
   const tools = [['flood', 'Flood'], ['lab', 'Decision lab'], ['smoke', 'Smoke'], ['risk', 'Risk'], ['past', 'Past']]
   let open = $state(false)
   let more = $state(false)
