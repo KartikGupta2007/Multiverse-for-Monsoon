@@ -124,7 +124,7 @@ not a hydraulic solver; DEM is a surface model (buildings included); drain width
 | Rishikesh (forest fires, Apr–May 2024) | **0.75** | fire-smoke timing captured |
 | Kashipur | 0.18 | |
 | Dehradun | 0.32 | |
-| Delhi (parali, Oct–Nov 2024) | 0.23 | bias −194 µg/m³: local traffic/industry under a shallow boundary layer dominate, not modelled |
+| Delhi (crop-residue burning, Oct–Nov 2024) | 0.23 | bias −194 µg/m³: local traffic/industry under a shallow boundary layer dominate, not modelled |
 
 A "local emissions ÷ ventilation" term for Delhi was fitted on the first half and scored on the second; it did not
 help (test r 0.14 vs 0.12) and was dropped.

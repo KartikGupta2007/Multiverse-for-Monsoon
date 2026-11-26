@@ -17,4 +17,4 @@ def test_shipped_layer():
     z = np.load(Path(P.OUT))
     people = z["people"]
     assert people.shape == (32, 36) and people.dtype == np.float32 and people.min() >= 0
-    assert abs(people.sum(dtype=np.float64) / 1.38e9 - 1) < 0.05        # India 2020, UN-adjusted
+    assert abs(people.sum(dtype=np.float64) / 1.38e9 - 1) < 0.05  # India 2020, UN-adjusted

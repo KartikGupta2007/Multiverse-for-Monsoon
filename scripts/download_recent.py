@@ -6,15 +6,15 @@
 Needs EARTHDATA_USERNAME/PASSWORD in .env for IMERG.
 Run:  .venv/bin/python -u scripts/download_recent.py   (from the repo root)
 """
+
 import datetime as dt
 import sys
 import traceback
 from pathlib import Path
 
 import imdlib
+from download_open_data import RAW, credential, imd, source_txt
 from harmony import BBox, Client, Collection, Request
-
-from download_open_data import RAW, imd, source_txt
 
 TODAY = dt.date.today()
 LAST_YEAR = TODAY.year - 1
@@ -32,25 +32,36 @@ def imd_realtime():
         except imdlib.util.DataNotAvailableError as e:
             # IMD publishes each variable with its own delay; the days before the gap are already saved
             print(f"{var}: stops before the newest day ({e})", flush=True)
-    source_txt(RAW / "imd_realtime", f"""
+    source_txt(
+        RAW / "imd_realtime",
+        f"""
 Source: IMD real-time gridded daily data via imdlib.get_real_data, {start}..{end} (or the last day IMD has published)
 rain/: 0.25 deg. tmax/, tmin/: 0.5 deg (the archive in data/raw/imd uses 1.0 deg: regrid before joining).
 Read with: imdlib.open_real_data(var, '{start}', '{end}', 'data/raw/imd_realtime/<var>')
-Provisional data: IMD replaces it with the archive version the next year. Same day rule as the archive (day ends 08:30 IST).""")
+Provisional data: IMD replaces it with the archive version the next year.
+Same day rule as the archive (day ends 08:30 IST).""",
+    )
 
 
 def imerg_late():
-    env = dict(l.split("=", 1) for l in Path(".env").read_text().splitlines() if "=" in l and not l.startswith("#"))
     start, end = TODAY - dt.timedelta(days=30), TODAY - dt.timedelta(days=1)
     out = RAW / "imerg" / "late_daily" / f"{start:%Y%m%d}_{end:%Y%m%d}"
     if len(list(out.glob("*.nc4"))) >= 29:
         print("have", out)
         return
     out.mkdir(parents=True, exist_ok=True)
-    client = Client(auth=(env["EARTHDATA_USERNAME"].strip(), env["EARTHDATA_PASSWORD"].strip()))
-    job = client.submit(Request(collection=Collection(id=IMERG_LATE_DAILY), spatial=INDIA, skip_preview=True,
-                                temporal={"start": dt.datetime.combine(start, dt.time()),
-                                          "stop": dt.datetime.combine(end, dt.time(23, 59, 59))}))
+    client = Client(auth=(credential("EARTHDATA_USERNAME"), credential("EARTHDATA_PASSWORD")))
+    job = client.submit(
+        Request(
+            collection=Collection(id=IMERG_LATE_DAILY),
+            spatial=INDIA,
+            skip_preview=True,
+            temporal={
+                "start": dt.datetime.combine(start, dt.time()),
+                "stop": dt.datetime.combine(end, dt.time(23, 59, 59)),
+            },
+        )
+    )
     print("imerg late job", job, flush=True)
     client.wait_for_processing(job)
     for f in client.download_all(job, directory=str(out), overwrite=True):

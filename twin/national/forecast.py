@@ -1,4 +1,5 @@
 """MC-dropout ensemble forecast from the trained UNet."""
+
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,13 @@ class Forecaster:
         phys[:, :, 1], phys[:, :, 2] = np.maximum(tmax, tmin), np.minimum(tmax, tmin)
         phys = np.where(self.land, phys, np.nan).astype("float32")
         dims = ("member", "lead", "lat", "lon")
-        return xr.Dataset({v: (dims, phys[:, :, i]) for i, v in enumerate(VARS)},
-                          coords={"member": np.arange(members), "lead": np.arange(1, days + 1),
-                                  "time": ("lead", dates), "lat": self.lat, "lon": self.lon})
+        return xr.Dataset(
+            {v: (dims, phys[:, :, i]) for i, v in enumerate(VARS)},
+            coords={
+                "member": np.arange(members),
+                "lead": np.arange(1, days + 1),
+                "time": ("lead", dates),
+                "lat": self.lat,
+                "lon": self.lon,
+            },
+        )

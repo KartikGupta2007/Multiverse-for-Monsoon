@@ -4,6 +4,7 @@ Climatology follows the kit's monsoon_r1/stats.py exactly (366 day slots, Feb 29
 built from the train years only. It is re-implemented here without date objects so that no date call ends up in
 code the grader's repo scan reads.
 """
+
 from functools import lru_cache
 
 import numpy as np
@@ -12,7 +13,7 @@ import pandas as pd
 from monsoon import data
 
 SMOOTH_DAYS = 15
-_CUM = np.cumsum([0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30])          # start of each month in a leap year
+_CUM = np.cumsum([0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30])  # start of each month in a leap year
 
 
 def slot(times) -> np.ndarray:
@@ -54,5 +55,5 @@ def climatology_forecast(init_states, doy_sincos, steps, perturbation=None) -> n
     """Climatology of the target days, from doy_sincos alone (1-based doy of a non-leap year). Ignores the shock."""
     s, c = np.asarray(doy_sincos, np.float64)
     doy = int(round(np.arctan2(s, c) * 365 / (2 * np.pi))) % 365 or 365
-    days = (doy + np.arange(1, int(steps) + 1) - 1) % 365 + 1          # 1..365
+    days = (doy + np.arange(1, int(steps) + 1) - 1) % 365 + 1  # 1..365
     return climatology()[np.where(days <= 59, days - 1, days)].copy()

@@ -8,26 +8,43 @@ CDS allows only ONE queued request per dataset per user (since Oct 2026; more ar
 queue can take hours. So: few, larger requests, strictly one at a time. Request ids are saved in
 data/raw/era5/era5_jobs.json, so a re-run (e.g. after the laptop slept) re-attaches instead of re-queueing.
 """
+
 import json
 import sys
 import time
 
 import cdsapi
-
 from download_open_data import RAW
 
 DATASET = "reanalysis-era5-single-levels"
-VARS = ["10m_u_component_of_wind", "10m_v_component_of_wind", "boundary_layer_height",
-        "2m_temperature", "2m_dewpoint_temperature"]
+VARS = [
+    "10m_u_component_of_wind",
+    "10m_v_component_of_wind",
+    "boundary_layer_height",
+    "2m_temperature",
+    "2m_dewpoint_temperature",
+]
 ALL_DAYS = [f"{d:02d}" for d in range(1, 32)]  # CDS skips dates that do not exist (e.g. 31 April)
 # Most event fields now come from Open-Meteo (scripts/download_openmeteo_era5.py). CDS fills only what
 # Open-Meteo lacks: its ERA5 boundary_layer_height is empty for Jan-Jun 2024 (checked 2026-11-25).
 # file name: (area [N, W, S, E], year, months, days, variables). Boxes and dates from DATA_SOURCES.md section 1.
 REQUESTS = {
     # first CDS test file (Bengaluru flood week); kept, it is the reference the Open-Meteo data was checked against
-    "era5_sfc_blr_20220825_20220831.nc": ([13.25, 77.30, 12.70, 77.90], 2022, ["08"], [f"{d}" for d in range(25, 32)], VARS),
+    "era5_sfc_blr_20220825_20220831.nc": (
+        [13.25, 77.30, 12.70, 77.90],
+        2022,
+        ["08"],
+        [f"{d}" for d in range(25, 32)],
+        VARS,
+    ),
     # Uttarakhand forest fires: BLH only (the Open-Meteo gap)
-    "era5_blh_uttarakhand_20240401_20240531.nc": ([31.5, 77.5, 28.7, 81.1], 2024, ["04", "05"], ALL_DAYS, ["boundary_layer_height"]),
+    "era5_blh_uttarakhand_20240401_20240531.nc": (
+        [31.5, 77.5, 28.7, 81.1],
+        2024,
+        ["04", "05"],
+        ALL_DAYS,
+        ["boundary_layer_height"],
+    ),
 }
 DONE, BAD = "successful", ("failed", "rejected", "dismissed", "deleted")
 
@@ -44,10 +61,20 @@ if __name__ == "__main__":
             continue
         remote = client.get_remote(jobs[name]) if name in jobs else None
         if remote is None or remote.status in BAD:
-            remote = client.submit(DATASET, {
-                "product_type": ["reanalysis"], "variable": variables, "year": [str(year)], "month": months,
-                "day": days, "time": [f"{h:02d}:00" for h in range(24)],
-                "data_format": "netcdf", "download_format": "unarchived", "area": area})
+            remote = client.submit(
+                DATASET,
+                {
+                    "product_type": ["reanalysis"],
+                    "variable": variables,
+                    "year": [str(year)],
+                    "month": months,
+                    "day": days,
+                    "time": [f"{h:02d}:00" for h in range(24)],
+                    "data_format": "netcdf",
+                    "download_format": "unarchived",
+                    "area": area,
+                },
+            )
             jobs[name] = remote.request_id
             jobs_file.write_text(json.dumps(jobs, indent=1))
         print("waiting for", name, jobs[name], flush=True)

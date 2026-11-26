@@ -24,8 +24,10 @@ how many buildings, where smoke goes — so a decision can be tested before anyo
    - Honest caveat: 20 spots, several clustered near Bellandur — indicative, not proof.
    - Insight: with empty lakes the same storm floods almost none of those spots (1 of 20). Lake levels are the switch.
 4. **Decision Lab (60 s)** — type or click:
-   - "Bellandur lake pe factory bana do" → lake storage lost, drains narrowed, more flooding, more heat, smoke source.
-   - "saare naale 30 % patle karo" → the encroachment question, answered in numbers before a permit is signed.
+   - "Build a factory on Bellandur lake" → lake storage lost, drains narrowed,
+     more flooding, more heat, smoke source.
+   - "Narrow all drains by 30%" → the encroachment question, answered in numbers
+     before a permit is signed.
    - Works offline: text understood by built-in rules when no API is reachable.
 5. **Smoke (30 s)** — Punjab crop fires (NASA FIRMS) → plume with ERA5 winds → PM2.5 at CPCB stations.
    - Proof: Rishikesh forest-fire smoke daily correlation 0.75. Delhi only 0.23 — said openly: Delhi's winter smog is

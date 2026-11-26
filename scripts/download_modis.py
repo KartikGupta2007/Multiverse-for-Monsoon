@@ -6,19 +6,24 @@ Run:  .venv/bin/python -u scripts/download_modis.py   (from the repo root; safe 
 
 AppEEARS runs the job on its side (often 10-60 min). The task id is saved, so a re-run resumes, not resubmits.
 """
+
 import base64
 import json
 import time
 import urllib.request
-from pathlib import Path
 
-from download_open_data import RAW, source_txt
+from download_open_data import RAW, credential, source_txt
 
 API = "https://appeears.earthdatacloud.nasa.gov/api"
 OUT = RAW / "modis"
 BOX = [[77.30, 12.70], [77.90, 12.70], [77.90, 13.25], [77.30, 13.25], [77.30, 12.70]]  # Bengaluru, lon/lat
-LAYERS = [("MOD11A1.061", "LST_Day_1km"), ("MOD11A1.061", "LST_Night_1km"), ("MOD11A1.061", "QC_Day"),
-          ("MOD13Q1.061", "_250m_16_days_NDVI"), ("MOD13Q1.061", "_250m_16_days_pixel_reliability")]
+LAYERS = [
+    ("MOD11A1.061", "LST_Day_1km"),
+    ("MOD11A1.061", "LST_Night_1km"),
+    ("MOD11A1.061", "QC_Day"),
+    ("MOD13Q1.061", "_250m_16_days_NDVI"),
+    ("MOD13Q1.061", "_250m_16_days_pixel_reliability"),
+]
 
 
 def call(path, token=None, data=None, basic=None):
@@ -33,20 +38,30 @@ def call(path, token=None, data=None, basic=None):
 
 
 if __name__ == "__main__":
-    env = dict(l.split("=", 1) for l in Path(".env").read_text().splitlines() if "=" in l and not l.startswith("#"))
-    token = json.load(call("login", basic=(env["EARTHDATA_USERNAME"].strip(), env["EARTHDATA_PASSWORD"].strip())))["token"]
+    token = json.load(call("login", basic=(credential("EARTHDATA_USERNAME"), credential("EARTHDATA_PASSWORD"))))[
+        "token"
+    ]
     OUT.mkdir(parents=True, exist_ok=True)
     task_file = OUT / "appeears_task.json"
     if task_file.exists():
         task_id = json.loads(task_file.read_text())["task_id"]
         print("resuming task", task_id)
     else:
-        task = {"task_type": "area", "task_name": "weather_blr_modis_lst_ndvi_2019_2024",
-                "params": {"dates": [{"startDate": "01-01-2019", "endDate": "12-31-2024"}],
-                           "layers": [{"product": p, "layer": l} for p, l in LAYERS],
-                           "output": {"format": {"type": "netcdf4"}, "projection": "geographic"},
-                           "geo": {"type": "FeatureCollection", "features": [
-                               {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [BOX]}}]}}}
+        task = {
+            "task_type": "area",
+            "task_name": "weather_blr_modis_lst_ndvi_2019_2024",
+            "params": {
+                "dates": [{"startDate": "01-01-2019", "endDate": "12-31-2024"}],
+                "layers": [{"product": p, "layer": layer} for p, layer in LAYERS],
+                "output": {"format": {"type": "netcdf4"}, "projection": "geographic"},
+                "geo": {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [BOX]}}
+                    ],
+                },
+            },
+        }
         task_id = json.load(call("task", token, task))["task_id"]
         task_file.write_text(json.dumps({"task_id": task_id}))
         print("submitted task", task_id)
@@ -63,9 +78,13 @@ if __name__ == "__main__":
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(call(f"bundle/{task_id}/{f['file_id']}", token).read())
         print("got ", dest, dest.stat().st_size // 1024, "KB", flush=True)
-    source_txt(OUT, f"""
+    source_txt(
+        OUT,
+        f"""
 Source: NASA AppEEARS ({API}), task {task_id}
-Layers: {', '.join(f'{p}:{l}' for p, l in LAYERS)}; 2019-01-01..2024-12-31; Bengaluru box {BOX[0]}..{BOX[2]}; NetCDF4, geographic
+Layers: {", ".join(f"{p}:{layer}" for p, layer in LAYERS)}; 2019-01-01..2024-12-31;
+Bengaluru box {BOX[0]}..{BOX[2]}; NetCDF4, geographic
 LST is Kelvin (scale applied by AppEEARS check attrs); use QC_Day / pixel_reliability to drop cloudy pixels.
-Citation: Wan et al. MOD11A1 v061 doi:10.5067/MODIS/MOD11A1.061; Didan MOD13Q1 v061 doi:10.5067/MODIS/MOD13Q1.061""")
+Citation: Wan et al. MOD11A1 v061 doi:10.5067/MODIS/MOD11A1.061; Didan MOD13Q1 v061 doi:10.5067/MODIS/MOD13Q1.061""",
+    )
     print("ALL DONE")

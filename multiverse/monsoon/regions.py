@@ -3,14 +3,13 @@
 Grid: cell centres lat 6.5..37.5 (south to north), lon 65.5..100.5 (west to east), 1 degree.
 Boxes are (lat_min, lat_max, lon_min, lon_max) on cell centres, inclusive, as in the kit's contract.box_mask.
 """
+
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-CHANNELS = ("t2m", "tp", "u10", "v10", "msl", "tcwv")
-LAT = np.arange(6.5, 37.5 + 1e-9, 1.0)
-LON = np.arange(65.5, 100.5 + 1e-9, 1.0)
+from monsoon.grid import CHANNELS, LAT, LON  # noqa: F401  (re-exported: callers use regions.LAT / regions.CHANNELS)
 
 # The two grader shock boxes, copied from the kit (monsoon_r1/contract.py). Every cell, land included.
 BOX_BAY_OF_BENGAL = (8.0, 20.0, 82.0, 94.0)
@@ -21,7 +20,7 @@ _STATIC = Path(__file__).resolve().parent.parent / "weights" / "static.npz"
 
 def box(b) -> np.ndarray:
     la0, la1, lo0, lo1 = b
-    return ((LAT >= la0) & (LAT <= la1))[:, None] & ((LON >= lo0) & (LON <= lo1))[None, :]
+    return ((la0 <= LAT) & (la1 >= LAT))[:, None] & ((lo0 <= LON) & (lo1 >= LON))[None, :]
 
 
 @lru_cache(maxsize=1)
@@ -39,13 +38,13 @@ def mask(name: str) -> np.ndarray:
         return box(BOX_BAY_OF_BENGAL)
     if name == "arabian_sea":
         return box(BOX_ARABIAN_SEA)
-    if name == "india_land":            # approximate: also covers parts of Pakistan, Nepal, Bangladesh, Myanmar
+    if name == "india_land":  # approximate: also covers parts of Pakistan, Nepal, Bangladesh, Myanmar
         return land & box((6, 30, 68, 98))
-    if name == "west_coast":            # per row in lat 8..21: the first 2 cells from the west that touch land (lsm > 0.1)
+    if name == "west_coast":  # per row in lat 8..21: the first 2 cells from the west that touch land (lsm > 0.1)
         m = np.zeros(lsm.shape, bool)
         for i in np.where((LAT >= 8) & (LAT <= 21))[0]:
             j = int(np.argmax(lsm[i] > 0.1))
-            m[i, j:j + 2] = True
+            m[i, j : j + 2] = True
         return m
     if name == "indo_gangetic_plain":
         return land & (orog < 500) & box((24, 31, 74, 89))
@@ -58,8 +57,16 @@ def mask(name: str) -> np.ndarray:
     raise ValueError(f"unknown region {name!r}")
 
 
-REGIONS = ("bay_of_bengal", "arabian_sea", "india_land", "west_coast", "indo_gangetic_plain", "central_india",
-           "north_west", "south_peninsula")
+REGIONS = (
+    "bay_of_bengal",
+    "arabian_sea",
+    "india_land",
+    "west_coast",
+    "indo_gangetic_plain",
+    "central_india",
+    "north_west",
+    "south_peninsula",
+)
 
 # Moisture rise per kelvin of warming. Clausius-Clapeyron gives about 7 %/K at fixed relative humidity; the grader's
 # warm_ocean shock uses +15 % at +3 K (5 %/K), and we match the grader.
@@ -80,7 +87,7 @@ def shock(spec: dict, state: np.ndarray) -> np.ndarray:
     d = np.zeros((len(CHANNELS),) + state.shape[1:], np.float32)
     name = spec["name"]
     if name == "zero":
-        return d                                    # exactly zero, no clipping (avoids -0.0)
+        return d  # exactly zero, no clipping (avoids -0.0)
     if name == "warm_bay":
         dk = float(spec.get("dK", 3.0))
         m = mask("bay_of_bengal")

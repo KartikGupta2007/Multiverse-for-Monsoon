@@ -9,8 +9,9 @@
   rules chosen on validation (`outputs/extremes_rules.json`); `outputs/live_hazards.*` stores them + cell counts.
 - Live lake state: `outlook.lake_fill_from_antecedent(date, layers)` (0..1 from the last 10 days of IMD rain);
   `prepare_demo` passes it to the outlook/nowcast and writes it into `live_outlook.json` / `live_nowcast.json`.
-- Text parser: reads each clause separately; asks back instead of guessing ("naale 20 % patle" → "kaunsa?",
-  forest fire without hectares → "kitne hectare?"). `scenario.run` puts an edit it cannot apply (unknown lake name)
+- Text parser: reads each clause separately and asks back instead of guessing ("narrow the drains by 20%" →
+  "which one?"; a forest fire without hectares → "how many hectares?").
+  `scenario.run` puts an edit it cannot apply (unknown lake name)
   into `rejected` with the reason instead of failing.
 - A building across a drain now cuts capacity only under its footprint (`layers.drain_cuts`), not along the drain.
 - `oi_gridded(..., floor=0.0)` keeps analysed rain non-negative — pass it in the assimilation panel.
@@ -39,10 +40,12 @@ ready to call; nothing here needs UI-side computation beyond plotting.
 - `layers.buildings` (count per 30 m cell) and `layers.population` (people per cell) for map overlays.
 - Text what-if works without an API key: `scenario.parse_text` falls back to `scenario.parse_rules`;
   `scenario.parse_text.last_model` = `"claude-haiku-5-5"`, `"claude-opus-5-5"` or `"rules (offline…)"`.
-  Understood phrases: lake bhar do / remove, naale N % patle/chaude, N % extra concrete, <ward> mein ped lagao,
-  cool roofs, N mm baarish N din/ghante, temperature N degree badhao/ghatao, monsoon N din/hafte late,
-  jheelein pehle se bhari (lake_fill 1), N hectare parali (Punjab) / jungle aag (Uttarakhand), parali N % kam,
-  <lake> pe factory (2 ha site in the lake), and refusals (earthquake, tsunami, cloud seeding…).
+  Understood phrases:
+  `fill / remove <lake>` · `narrow / widen the drains by N%` · `N% extra concrete` ·
+  `plant trees in <ward>` · `cool roofs` · `N mm of rain over N days / hours` · `raise / lower the temperature by N degrees` ·
+  `monsoon N days / weeks late` · `lakes already full` (lake_fill 1) · `burn N hectares of stubble` (Punjab) ·
+  `forest fire in <state>` (Uttarakhand) · `N% less stubble burning` · `build a factory on <lake>` (2 ha site in the lake) ·
+  and refusals (earthquake, tsunami, cloud seeding…).
 - A build on a named place (text) is a 2 ha site inside that ward/lake, not the whole area.
 
 ## Forecast → impact (new module `twin.outlook`)

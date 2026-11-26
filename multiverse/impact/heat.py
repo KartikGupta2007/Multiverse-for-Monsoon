@@ -10,6 +10,7 @@
   Limits: daily means hide afternoon peaks; Reitan's fit is for monthly means and is rough day to day.
 - Consecutive hot days: run length of heatwave days, counted through the 3 input days into the rollout.
 """
+
 import numpy as np
 
 from .common import T_IDX, TCWV_IDX, doy_from_sincos, load_params, series_doys, slot_of
@@ -17,10 +18,10 @@ from .common import T_IDX, TCWV_IDX, doy_from_sincos, load_params, series_doys, 
 # rough: literature constants; calibrate the floor against IMD heatwave days and the AT level against
 # observed heat-illness reports.
 HEAT = {
-    "floor_k": 298.15,           # rough: no heatwave flag below a 25 C daily mean (avoids winter/mountain flags)
-    "reitan_a": 0.1102,          # rough: Reitan (1963), ln(W[cm]) = a + b Td[C], fitted to US monthly means
+    "floor_k": 298.15,  # rough: no heatwave flag below a 25 C daily mean (avoids winter/mountain flags)
+    "reitan_a": 0.1102,  # rough: Reitan (1963), ln(W[cm]) = a + b Td[C], fitted to US monthly means
     "reitan_b": 0.0614,
-    "at_danger_c": 40.0,         # rough: apparent temperature (C) treated as dangerous humid heat
+    "at_danger_c": 40.0,  # rough: apparent temperature (C) treated as dangerous humid heat
 }
 
 
@@ -58,7 +59,7 @@ def heat_stress(rollout, init_states, doy_sincos, params=None) -> dict:
     p = params or load_params()
     roll, init = np.asarray(rollout, np.float32), np.asarray(init_states, np.float32)
     steps, n_init = roll.shape[0], init.shape[0]
-    t = np.concatenate([init[:, T_IDX], roll[:, T_IDX]])                       # [n_init + steps, 32, 36]
+    t = np.concatenate([init[:, T_IDX], roll[:, T_IDX]])  # [n_init + steps, 32, 36]
     slots = slot_of(series_doys(doy_from_sincos(doy_sincos), n_init, steps))
     hot = (t > p["t2m_p95"][slots]) & (t > HEAT["floor_k"])
     at = apparent_temp_c(roll[:, T_IDX], roll[:, TCWV_IDX]).astype(np.float32)

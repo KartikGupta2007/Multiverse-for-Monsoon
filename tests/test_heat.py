@@ -8,8 +8,12 @@ from twin import heat
 
 def layers(lulc, ndvi, imperv, albedo):
     # stand-in for twin.land.Layers: only the attributes the heat engine reads
-    return SimpleNamespace(lulc=np.asarray(lulc, np.uint8), ndvi=np.asarray(ndvi, float),
-                           imperv=np.asarray(imperv, float), albedo=np.asarray(albedo, float))
+    return SimpleNamespace(
+        lulc=np.asarray(lulc, np.uint8),
+        ndvi=np.asarray(ndvi, float),
+        imperv=np.asarray(imperv, float),
+        albedo=np.asarray(albedo, float),
+    )
 
 
 def test_lake_to_built_plus_12():
@@ -38,11 +42,13 @@ def test_fit_coefs_recovers_truth():
 
 
 def test_air_delta():
-    d = np.zeros((41, 41)); d[20, 20] = 10.0
+    d = np.zeros((41, 41))
+    d[20, 20] = 10.0
     a = heat.air_delta(d, cell_m=30, coupling=0.3, smooth_m=300)
     assert a.max() == pytest.approx(a[20, 20]) and 0 < a[20, 20] < 3.0
     np.testing.assert_allclose(heat.air_delta(np.full((5, 5), 10.0), 30), 3.0)  # uniform -> coupling × delta
-    nan = np.full((5, 5), 10.0); nan[0, 0] = np.nan
+    nan = np.full((5, 5), 10.0)
+    nan[0, 0] = np.nan
     assert np.isnan(heat.air_delta(nan, 30)[0, 0])
 
 
@@ -55,8 +61,17 @@ def test_heat_index():
     assert heat.heat_index(40, 10) == pytest.approx(36.7, abs=0.05)
     # humid adjustment: 84 °F / 90 %: + (5/10)(3/5) = +0.3 °F over plain Rothfusz
     T, RH = 84.0, 90.0
-    roth = (-42.379 + 2.04901523 * T + 10.14333127 * RH - 0.22475541 * T * RH - 0.00683783 * T**2
-            - 0.05481717 * RH**2 + 0.00122874 * T**2 * RH + 0.00085282 * T * RH**2 - 0.00000199 * T**2 * RH**2)
+    roth = (
+        -42.379
+        + 2.04901523 * T
+        + 10.14333127 * RH
+        - 0.22475541 * T * RH
+        - 0.00683783 * T**2
+        - 0.05481717 * RH**2
+        + 0.00122874 * T**2 * RH
+        + 0.00085282 * T * RH**2
+        - 0.00000199 * T**2 * RH**2
+    )
     assert heat.heat_index((T - 32) / 1.8, RH) == pytest.approx((roth + 0.3 - 32) / 1.8)
 
 

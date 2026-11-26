@@ -1,4 +1,5 @@
 """Optimal interpolation (OI): blend a background field with observations."""
+
 import numpy as np
 import xarray as xr
 from scipy.ndimage import gaussian_filter
@@ -20,9 +21,9 @@ def oi_points(xb: xr.DataArray, obs_lon, obs_lat, obs_val, sigma_b, sigma_o, L_k
     obs_lon, obs_lat, d = obs_lon[use], obs_lat[use], y[use] - hx[use]
     if not use.any():
         return xb.copy()
-    cov = lambda dist: sigma_b ** 2 * np.exp(-0.5 * (dist / L_km) ** 2)  # noqa: E731
+    cov = lambda dist: sigma_b**2 * np.exp(-0.5 * (dist / L_km) ** 2)  # noqa: E731
     b_oo = cov(haversine_km(obs_lon[:, None], obs_lat[:, None], obs_lon[None], obs_lat[None]))
-    w = np.linalg.solve(b_oo + sigma_o ** 2 * np.eye(len(d)), d)
+    w = np.linalg.solve(b_oo + sigma_o**2 * np.eye(len(d)), d)
     glon, glat = np.meshgrid(xb["lon"].values, xb["lat"].values)
     b_go = cov(haversine_km(glon.ravel()[:, None], glat.ravel()[:, None], obs_lon[None], obs_lat[None]))
     return xb.copy(data=xb.values + (b_go @ w).reshape(glat.shape))  # NaN background stays NaN
@@ -34,8 +35,8 @@ def oi_gridded(xb: xr.DataArray, y: xr.DataArray, sigma_b, sigma_o, L_cells, flo
     NaN-aware normalized convolution; scaled by local obs coverage so that the increment decays away
     from isolated obs (equals K * innovation at a lone obs, smooth average in dense obs areas).
     """
-    k = sigma_b ** 2 / (sigma_b ** 2 + sigma_o ** 2)
-    innov = (np.asarray(y, "float64") - xb.values)
+    k = sigma_b**2 / (sigma_b**2 + sigma_o**2)
+    innov = np.asarray(y, "float64") - xb.values
     ok = np.isfinite(innov)
     num = gaussian_filter(np.where(ok, k * innov, 0.0), L_cells)
     den = gaussian_filter(ok.astype("float64"), L_cells)

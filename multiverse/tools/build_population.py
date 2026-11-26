@@ -12,6 +12,7 @@ Rebuild (from multiverse/; the raw file stays in data/, gitignored):
 
 Each pixel goes to the cell that holds its centre. Cell edges are whole degrees: lat 6..38, lon 65..101.
 """
+
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "worldpop" / "ind_ppp_2020_1km_Aggregated_UNadj.tif"
 OUT = ROOT / "extras" / "population_1deg.npz"
-LAT0, LON0, NLAT, NLON = 6.0, 65.0, 32, 36             # south-west corner of the grid, cell counts
+LAT0, LON0, NLAT, NLON = 6.0, 65.0, 32, 36  # south-west corner of the grid, cell counts
 
 
 def aggregate(pop: np.ndarray, x0: float, y0: float, dx: float, dy: float) -> np.ndarray:
@@ -35,17 +36,20 @@ def aggregate(pop: np.ndarray, x0: float, y0: float, dx: float, dy: float) -> np
 
 
 def main() -> int:
-    from PIL import Image                               # build-time only
+    from PIL import Image  # build-time only
+
     im = Image.open(RAW)
-    dx, dy, _ = im.tag_v2[33550]                        # ModelPixelScaleTag
-    _, _, _, x0, y0, _ = im.tag_v2[33922]               # ModelTiepointTag: pixel (0, 0) corner
+    dx, dy, _ = im.tag_v2[33550]  # ModelPixelScaleTag
+    _, _, _, x0, y0, _ = im.tag_v2[33922]  # ModelTiepointTag: pixel (0, 0) corner
     pop = np.asarray(im, dtype=np.float32)
     people = aggregate(pop, x0, y0, dx, dy)
     OUT.parent.mkdir(exist_ok=True)
     np.savez_compressed(OUT, people=people)
     raw_total = float(pop[pop > 0].sum(dtype=np.float64))
-    print(f"raster {pop.shape}, total {raw_total:,.0f}; grid total {float(people.sum(dtype=np.float64)):,.0f} "
-          f"({int((people > 0).sum())} cells > 0)")
+    print(
+        f"raster {pop.shape}, total {raw_total:,.0f}; grid total {float(people.sum(dtype=np.float64)):,.0f} "
+        f"({int((people > 0).sum())} cells > 0)"
+    )
     for k in np.argsort(people.ravel())[::-1][:3]:
         i, j = divmod(int(k), NLON)
         print(f"  {people[i, j]:,.0f} people in the cell centred at {LAT0 + i + 0.5} N, {LON0 + j + 0.5} E")

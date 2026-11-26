@@ -15,19 +15,20 @@ data has no daily max/min. Limits: DTR is really lower on cloudy monsoon days an
 is too high on wet days and too low on dry pre-monsoon days; no soil types, irrigation or crop calendar.
 The starting soil water is the cell's training-years mean for that time of year (impact/params.npz, soil_clim).
 """
+
 import numpy as np
 
 from .common import T_IDX, TP_IDX, doy_from_sincos, load_params, series_doys, slot_of
 
 # rough: FAO-56 typical values; calibrate TAW with soil maps, Kc with a crop calendar, DTR with IMD Tmax/Tmin.
 CROP = {
-    "taw_mm": 100.0,      # rough: total available water, 1 m root zone, loam (FAO-56 Table 19 range 70-170 mm)
-    "p": 0.5,             # rough: FAO-56 depletion fraction before stress, most field crops
-    "kc": 1.05,           # rough: kharif mid-season crop coefficient (rice/maize/cotton ~1.05-1.2)
-    "dtr_k": 10.0,        # rough: climatological diurnal temperature range for Hargreaves
-    "max_days": 60.0,     # cap for days_to_wilting
+    "taw_mm": 100.0,  # rough: total available water, 1 m root zone, loam (FAO-56 Table 19 range 70-170 mm)
+    "p": 0.5,  # rough: FAO-56 depletion fraction before stress, most field crops
+    "kc": 1.05,  # rough: kharif mid-season crop coefficient (rice/maize/cotton ~1.05-1.2)
+    "dtr_k": 10.0,  # rough: climatological diurnal temperature range for Hargreaves
+    "max_days": 60.0,  # cap for days_to_wilting
 }
-GSC = 0.0820              # solar constant, MJ/m2/min (FAO-56)
+GSC = 0.0820  # solar constant, MJ/m2/min (FAO-56)
 
 
 def extraterrestrial_radiation(lat_deg, doy):

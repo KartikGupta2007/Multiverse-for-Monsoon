@@ -5,6 +5,7 @@ folders, or a single model.pt + model.json). An ensemble is the equal-weight mea
 member runs its own autoregressive rollout and its own rain calibration. If no weights are present it falls back to
 persistence (MODEL_NAME says so).
 """
+
 import json
 import os
 from pathlib import Path
@@ -24,8 +25,12 @@ def _load_member(folder: Path) -> dict:
     net = Net(n_in=cfg["n_in"], width=cfg["width"], depth=cfg["depth"])
     net.load_state_dict(torch.load(folder / "model.pt", map_location="cpu", weights_only=True))
     net.eval()
-    return {"net": net, "norm": Norm(cfg["mean"], cfg["std"]),
-            "tp_factor": np.asarray(cfg.get("tp_factor", [1.0]), np.float32), "name": cfg.get("name", folder.name)}
+    return {
+        "net": net,
+        "norm": Norm(cfg["mean"], cfg["std"]),
+        "tp_factor": np.asarray(cfg.get("tp_factor", [1.0]), np.float32),
+        "name": cfg.get("name", folder.name),
+    }
 
 
 def load(weights_dir: str | Path | None = None) -> None:
@@ -48,7 +53,11 @@ def load(weights_dir: str | Path | None = None) -> None:
     torch.set_num_threads(4)
     torch.manual_seed(0)
     members = [_load_member(f) for f in folders]
-    static_file = wd / "static.npz" if (wd / "static.npz").exists() else Path(__file__).resolve().parent.parent / "weights" / "static.npz"
+    static_file = (
+        wd / "static.npz"
+        if (wd / "static.npz").exists()
+        else Path(__file__).resolve().parent.parent / "weights" / "static.npz"
+    )
     st = np.load(static_file)
     _M.update(members=members, static=torch.tensor(static_planes(st["lsm"], st["orog"])))
     MODEL_NAME = name or members[0]["name"]

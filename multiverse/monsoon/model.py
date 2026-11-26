@@ -8,6 +8,7 @@ Design choices (each one answers a scoring rule in team/PS.md):
 - Rain is modelled as log1p(mm/day), normalised; the output is clipped at 0 mm after the inverse transform.
 - Everything here is deterministic at inference (no dropout, no noise).
 """
+
 import math
 
 import numpy as np
@@ -41,9 +42,9 @@ class Norm:
         m = torch.as_tensor(self.mean, device=z.device)[:, None, None]
         s = torch.as_tensor(self.std, device=z.device)[:, None, None]
         x = z * s + m
-        tp = torch.expm1(x[..., TP:TP + 1, :, :]).clamp_min(0.0)
-        tcwv = x[..., TCWV:TCWV + 1, :, :].clamp_min(0.0)  # water vapour cannot be negative (issue #57)
-        return torch.cat([x[..., :TP, :, :], tp, x[..., TP + 1:TCWV, :, :], tcwv], dim=-3)
+        tp = torch.expm1(x[..., TP : TP + 1, :, :]).clamp_min(0.0)
+        tcwv = x[..., TCWV : TCWV + 1, :, :].clamp_min(0.0)  # water vapour cannot be negative (issue #57)
+        return torch.cat([x[..., :TP, :, :], tp, x[..., TP + 1 : TCWV, :, :], tcwv], dim=-3)
 
 
 def static_planes(lsm: np.ndarray, orog: np.ndarray) -> np.ndarray:
@@ -59,7 +60,8 @@ class Net(nn.Module):
         c_in = n_in * N_CH + 4 + 2  # states + static planes + doy sin/cos
         self.inp = nn.Conv2d(c_in, width, 3, padding=1, padding_mode="replicate")
         self.blocks = nn.ModuleList(
-            nn.Conv2d(width, width, 3, padding=1, padding_mode="replicate") for _ in range(depth - 2))
+            nn.Conv2d(width, width, 3, padding=1, padding_mode="replicate") for _ in range(depth - 2)
+        )
         self.out = nn.Conv2d(width, N_CH, 3, padding=1, padding_mode="replicate")
         nn.init.zeros_(self.out.weight)  # start as persistence
         nn.init.zeros_(self.out.bias)

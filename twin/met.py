@@ -1,4 +1,5 @@
 """ERA5 meteorology loader -> (time, lat, lon) Dataset with u10, v10 (m/s), blh (m), t2m/d2m (°C), rh (%)."""
+
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,13 @@ def load_era5(path: Path) -> xr.Dataset:
     if not files:
         config.need(path / "*.nc", "Run scripts/download_era5.py (needs CDSAPI_KEY in .env).")
     ds = xr.combine_by_coords([xr.open_dataset(f) for f in files])  # no dask needed
-    ds = ds.rename({k: v for k, v in {"valid_time": "time", "latitude": "lat", "longitude": "lon"}.items() if k in ds.dims or k in ds.coords})
+    ds = ds.rename(
+        {
+            k: v
+            for k, v in {"valid_time": "time", "latitude": "lat", "longitude": "lon"}.items()
+            if k in ds.dims or k in ds.coords
+        }
+    )
     ds = ds.drop_vars([v for v in ("number", "expver") if v in ds.variables], errors="ignore")
     out = ds[[v for v in ("u10", "v10", "blh") if v in ds]].sortby("lat").sortby("time")
     if "t2m" in ds and "d2m" in ds:

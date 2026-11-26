@@ -31,23 +31,23 @@ NASA MODIS, Copernicus DEM, ESA WorldCover, OpenStreetMap, BBMP/KSRSAC storm dra
 
 ---
 
-# Project notes (design discussion, Hinglish)
+# Project notes (design discussion)
 
-> Ye file humari poori discussion ka saar hai: problem statement, ISRO BAH 2026 ki research, concepts, aur final architecture.
-> Status: **architecture stage** (abhi task division nahi kiya hai).
-> Data aur accounts ki poori list: [DATA_SOURCES.md](DATA_SOURCES.md)
+> This file sums up our whole discussion: the problem statement, research on ISRO BAH 2026, concepts, and the final architecture.
+> Status: **architecture stage** (tasks not divided yet).
+> Full list of data and accounts: [DATA_SOURCES.md](DATA_SOURCES.md)
 
 ### Decisions taken (team)
-| Sawaal | Decision |
+| Question | Decision |
 |---|---|
-| Pre-hackathon code/data | **Allowed** — code + data abhi se shuru |
+| Pre-hackathon code/data | **Allowed** — start code + data now |
 | City pilot | **Bengaluru** |
-| MVP engines | **Sab:** Flood + Decision Lab, Smoke, Heat, **Vegetation**, Text-box what-if (LLM), **Built-up types** (building, factory, road — kahan bana: jheel/naala/khula) |
-| Accounts | Abhi koi nahi — [DATA_SOURCES.md](DATA_SOURCES.md) se banane hain |
-| Time | **Submission tak total 45 ghante** (prep + build dono isi mein) |
-| Team skills | ML/PyTorch, GIS, Frontend/UI, Data engineering — sab covered |
-| Deliverables | **Live demo (local laptop) + PPT + video + GitHub repo — deploy NAHI karna** |
-| LLM (text-box what-if) | **Anthropic API key** lenge (Claude Max mein API credits nahi) |
+| MVP engines | **All:** Flood + Decision Lab, Smoke, Heat, **Vegetation**, Text-box what-if (LLM), **Built-up types** (building, factory, road — where it is built: lake/drain/open land) |
+| Accounts | None yet — create them from [DATA_SOURCES.md](DATA_SOURCES.md) |
+| Time | **45 hours in total until submission** (prep + build both included) |
+| Team skills | ML/PyTorch, GIS, Frontend/UI, Data engineering — all covered |
+| Deliverables | **Live demo (local laptop) + PPT + video + GitHub repo — NO deployment** |
+| LLM (text-box what-if) | **We will get an Anthropic API key** (Claude Max has no API credits) |
 
 ### Run (code)
 ```bash
@@ -66,9 +66,9 @@ cp .env.example .env                      # fill keys (DATA_SOURCES.md §0)
 Code map: `twin/` (engines, see CONTRACT.md) · `scripts/` (downloads, hindcasts) · `app/` (dashboard) · `tests/`.
 
 **Implications:**
-- MOSDAC approval mein din lag sakte hain → 45 ghante mein shayad na aaye. **Fallback:** IMERG (rain), MODIS (LST/AOD). INSAT data aaya to plug-in karo; pitch mein ISRO data ka plan dikhao.
-- Scope bahut bada hai (5 engines + LLM + 5 deliverables) → **Priority order** strictly follow karo; feature freeze ke baad sirf bug fix.
-- Live demo venue pe internet pe depend na kare → saare demo scenarios **pre-computed + cached**, LLM fail ho to sliders/map.
+- MOSDAC approval can take days → it may not arrive within 45 hours. **Fallback:** IMERG (rain), MODIS (LST/AOD). If INSAT data arrives, plug it in; show the ISRO data plan in the pitch.
+- The scope is very large (5 engines + LLM + 5 deliverables) → follow the **priority order** strictly; after feature freeze, only bug fixes.
+- The live demo must not depend on venue internet → all demo scenarios **pre-computed + cached**; if the LLM fails, use sliders/map.
 
 ---
 
@@ -76,13 +76,13 @@ Code map: `twin/` (engines, see CONTRACT.md) · `scripts/` (downloads, hindcasts
 
 1. [Problem Statement](#1-problem-statement)
 2. [ISRO BAH 2026 — PS5 research](#2-isro-bah-2026--ps5-research)
-3. [Humari soch — kya sahi, kya correct karna hai](#3-humari-soch--kya-sahi-kya-correct-karna-hai)
+3. [Our thinking — what is right, what to correct](#3-our-thinking--what-is-right-what-to-correct)
 4. [Concepts explained](#4-concepts-explained)
    - 4.1 Baselines (persistence, climatology)
    - 4.2 Data assimilation
-   - 4.3 Bengaluru rajakaluve (naala patla karna)
-   - 4.4 Parali burning aur forest fire
-   - 4.5 Jheel/nadi hata ke ghar banaye to kya badlega
+   - 4.3 Bengaluru rajakaluve (narrowing a drain)
+   - 4.4 Crop-residue burning and forest fire
+   - 4.5 What changes if a lake or river is removed to build houses
 5. [Final Architecture](#5-final-architecture)
 6. [Appendix A — Earlier execution plan (team + timeline)](#appendix-a--earlier-execution-plan-team--timeline)
 7. [Appendix B — Unverified items / open questions](#appendix-b--unverified-items--open-questions)
@@ -91,75 +91,75 @@ Code map: `twin/` (engines, see CONTRACT.md) · `scripts/` (downloads, hindcasts
 
 ## 1. Problem Statement
 
-**Original (humara version):**
+**Original (our version):**
 
 > Dynamic system modelling. A twin of India's climate and weather system which is accurate for India specifically. This is a PS from ISRO so a lot of datasets required also come from there. How this is different from something like Windy is that instead of just seeing globally, you look at India in particular so the accuracy could be better and you're not just looking but also taking decisions based on that by testing hypothetical scenarios — like what will the weather be if a forest fire happened, or will it flood if it rained for this long here, will crops survive etc.
 
-### Matlab kya hai
+### What it means
 
-Ek **digital twin** banana hai — India ke mausam ka live, data se chalne wala computer copy. Do kaam:
+Build a **digital twin** — a live, data-driven computer copy of India's weather. Two jobs:
 
-1. **Mirror (nowcast + forecast):** satellite, ground stations, radar ka asli data lekar ek gridded picture banao (baarish, temperature, humidity, hawa, soil moisture, nadi ka level, hariyali) aur use update karte raho.
-2. **Simulator (what-if):** kuch badlo, model aage chalao, aur asar dekho — mausam, flood, fasal, log.
+1. **Mirror (nowcast + forecast):** take real data from satellites, ground stations and radar, build a gridded picture (rain, temperature, humidity, wind, soil moisture, river level, greenery) and keep updating it.
+2. **Simulator (what-if):** change something, run the model forward, and see the effect — on weather, floods, crops, people.
 
-### Windy se fark
+### Difference from Windy
 
-| | Windy | Humara twin |
+| | Windy | Our twin |
 |---|---|---|
-| Scope | Global | Sirf India, zyada baarik |
-| Data | Global models (ECMWF, GFS), 9–25 km | Global + ISRO/IMD ka India data |
-| Use | Forecast dekhna | Sawaal poochna, decision lena |
-| Interaction | Sirf padhna | Input badlo, simulate karo, compare karo |
+| Scope | Global | India only, finer detail |
+| Data | Global models (ECMWF, GFS), 9–25 km | Global + India data from ISRO/IMD |
+| Use | View the forecast | Ask questions, take decisions |
+| Interaction | Read only | Change inputs, simulate, compare |
 
-Global models India ki khaas cheezein miss karte hain: monsoon onset, Western Ghats ki baarish, Bay of Bengal cyclone, Himalaya cloudburst, urban heat island. Ek hi sheher mein 2 km ke fark pe baarish alag hoti hai — 9–25 km ka grid ye nahi pakad sakta.
+Global models miss things specific to India: monsoon onset, Western Ghats rain, Bay of Bengal cyclones, Himalayan cloudbursts, the urban heat island. Within one city, rain differs over 2 km — a 9–25 km grid cannot capture this.
 
 ### What-if examples
-- **Forest fire:** X km² jala → dhuan kahan gaya, AQI, local temperature.
-- **Flood:** 150 mm/din, 3 din → kaunse gaon doobenge, nadi kab peak karegi.
-- **Fasal:** monsoon 2 hafte late ya grain-filling ke time heatwave → yield loss, kaunse district risk mein.
-- Aur: dam release, cyclone landfall shift, jungle katai, urban heat island.
+- **Forest fire:** X km² burned → where the smoke went, AQI, local temperature.
+- **Flood:** 150 mm/day for 3 days → which villages flood, when the river peaks.
+- **Crops:** monsoon 2 weeks late, or a heatwave during grain-filling → yield loss, which districts are at risk.
+- Also: dam release, cyclone landfall shift, deforestation, urban heat island.
 
 ---
 
 ## 2. ISRO BAH 2026 — PS5 research
 
-### PS kaunsa hai
+### Which PS it is
 - **Hackathon:** Bharatiya Antariksh Hackathon (BAH) 2026 — ISRO + Hack2skill, 3rd edition.
 - **Problem Statement #5:** *"AI-Powered Digital Twin of India's Climate using India's National Data"*
-- **Timeline:** launch 10 June 2026 → explainer sessions 15–16 June → idea submission 1 July → shortlist 16/20 July → **Grand Finale 6–7 Aug 2026, NRSC Hyderabad** (30 ghante).
+- **Timeline:** launch 10 June 2026 → explainer sessions 15–16 June → idea submission 1 July → shortlist 16/20 July → **Grand Finale 6–7 Aug 2026, NRSC Hyderabad** (30 hours).
 - 15 PS, 1 lakh+ registrations, 15,104 teams, 34 finalist teams.
-- "Jan 2026" wali yaad shayad IIRS ke article (12 Jan 2026) se hai — wo ek explainer hai, PS nahi: [How Digital Twins of the Earth Are Changing Decision-Making](https://science.iirs.gov.in/how-digital-twins-of-the-earth-are-changing-decision-making/) (DestinE, Virtual Singapore, Netherlands flood twins ke examples).
+- The "Jan 2026" memory probably comes from an IIRS article (12 Jan 2026) — it is an explainer, not a PS: [How Digital Twins of the Earth Are Changing Decision-Making](https://science.iirs.gov.in/how-digital-twins-of-the-earth-are-changing-decision-making/) (examples: DestinE, Virtual Singapore, Netherlands flood twins).
 
-### PS5 kya maangta hai (participant ke copy kiye PS text se)
-1. **Live state** — national data se (INSAT, Oceansat, IMD, reanalysis, hydrology).
-2. **AI/ML forecast** — rain + temperature, baselines se behtar.
-3. **Data assimilation** — observations continuously model state ko correct karein.
-4. **Uncertainty** — kai models / ensemble.
-5. **Sector applications** — agriculture, paani, disaster, sheher, health.
+### What PS5 asks for (from the PS text a participant copied)
+1. **Live state** — from national data (INSAT, Oceansat, IMD, reanalysis, hydrology).
+2. **AI/ML forecast** — rain + temperature, better than baselines.
+3. **Data assimilation** — observations continuously correct the model state.
+4. **Uncertainty** — several models / ensemble.
+5. **Sector applications** — agriculture, water, disaster, cities, health.
 6. **What-if** — climate change, urbanisation, land-use change.
-7. **Interactive geospatial dashboard**, poore India tak scalable.
-8. Monsoon variability, extremes, drought pakadna.
+7. **Interactive geospatial dashboard**, scalable to all of India.
+8. Capture monsoon variability, extremes, drought.
 
 ### Results
 - **PS5 finalists:** M.A.U.S.A.M (IIT Patna), 'A' GAME / project AGNI, MausamSetu (UIET MDU Rohtak).
-- **Overall winners (koi bhi PS5 se nahi):** Winner — The Fellowship of the Ring (PS12), 1st runner-up — Flux Fixers (PS1), 2nd runner-up — ASAP (PS9). Consolation — I.N.T.E.R.S.T.E.L.L.A.R (PS6), Cosmic Crasherzzz (PS8).
-- Finalists ka code public nahi mila.
+- **Overall winners (none from PS5):** Winner — The Fellowship of the Ring (PS12), 1st runner-up — Flux Fixers (PS1), 2nd runner-up — ASAP (PS9). Consolation — I.N.T.E.R.S.T.E.L.L.A.R (PS6), Cosmic Crasherzzz (PS8).
+- The finalists' code was not found in public.
 
 ### Existing solutions
 
 | Project | Approach | Link |
 |---|---|---|
-| **VARUNA** (sabse complete) | IMD gridded 1981–2024 + INSAT-3DR LST. ClimateUNet 10-din forecast. Optimal Interpolation assimilation, ensemble uncertainty, physics checks. What-if: temp/rain/greening/cool-roof → heat + AQI. Temp MAE 0.6–0.8 °C. | [GitHub](https://github.com/Aditya060806/VARUNA) · [Demo](https://huggingface.co/spaces/Aditya1002/VARUNA) |
+| **VARUNA** (most complete) | IMD gridded 1981–2024 + INSAT-3DR LST. ClimateUNet 10-day forecast. Optimal Interpolation assimilation, ensemble uncertainty, physics checks. What-if: temp/rain/greening/cool-roof → heat + AQI. Temp MAE 0.6–0.8 °C. | [GitHub](https://github.com/Aditya060806/VARUNA) · [Demo](https://huggingface.co/spaces/Aditya1002/VARUNA) |
 | **MIRR** | IMD binary + MOSDAC INSAT-3D decode, ConvLSTM, SPI/CWSI indices, ENSO/IOD, river-basin. MIT license. | [GitHub](https://github.com/FTS18/ISRO-BAH-2026) · [Demo](https://ananaydubey-mirr.hf.space) |
-| **Project Meghdoot** | Physics-informed FNO surrogate, what-if: ocean heat, aerosol, NDVI. Open-Meteo data (ISRO data nahi). | [GitHub](https://github.com/Sangramjeet18/Project-Meghdoot) |
+| **Project Meghdoot** | Physics-informed FNO surrogate, what-if: ocean heat, aerosol, NDVI. Open-Meteo data (not ISRO data). | [GitHub](https://github.com/Sangramjeet18/Project-Meghdoot) |
 | **climate-twin** | RF/XGBoost per state, Streamlit, what-if → crop/reservoir/heat. | [GitHub](https://github.com/Dhanveer-7/climate-twin-) |
-| M.A.U.S.A.M (finalist) | GNN + temporal transformer, 7-din forecast, monsoon-delay/El Niño what-if, ESP32 weather station. | [LinkedIn](https://www.linkedin.com/posts/nikhil1901_isro-nrsc-bah2026-activity-7492523443494518784-oh27) |
+| M.A.U.S.A.M (finalist) | GNN + temporal transformer, 7-day forecast, monsoon-delay/El Niño what-if, ESP32 weather station. | [LinkedIn](https://www.linkedin.com/posts/nikhil1901_isro-nrsc-bah2026-activity-7492523443494518784-oh27) |
 | INDRA-DT | VAE-compressed 3D-Var, Swin transformer, NeuralGCM, GenCast ensemble (claims). | [LinkedIn](https://www.linkedin.com/posts/reetabrata-mandal-8740bb385_isro-hackathon-ai-activity-7491850747551162368-gUCG) |
 | VYOMFORGE | Idea-round deck. | [SlideShare](https://www.slideshare.net/slideshow/ai-powered-digital-twin-of-india-s-climate-using-national-data/288591023) |
 
-**Strong teams mein common:** asli IMD + MOSDAC data (synthetic nahi), deep learning forecast, assimilation step, uncertainty, what-if sliders se sector impact, baselines ke against skill.
+**Common in strong teams:** real IMD + MOSDAC data (not synthetic), deep learning forecast, an assimilation step, uncertainty, sector impact from what-if sliders, skill against baselines.
 
-**Note:** kisi repo ka code reuse karne se pehle hackathon rules aur repo license check karo (sirf MIRR ka MIT confirm hua).
+**Note:** before reusing code from any repo, check the hackathon rules and the repo licence (only MIRR's MIT licence is confirmed).
 
 ### Sources
 - [ISRO — BAH 2026 Grand Finale](https://www.isro.gov.in/ISRO%5FEN/Bharatiya_Antariksh_Hackathon_2026_Grand_Finale.html)
@@ -169,280 +169,280 @@ Global models India ki khaas cheezein miss karte hain: monsoon onset, Western Gh
 
 ---
 
-## 3. Humari soch — kya sahi, kya correct karna hai
+## 3. Our thinking — what is right, what to correct
 
-Humari soch: *"India ka saara data lo, past se future predict karo, aur decisions (jaise bridge ke liye nadi 10–15 m patli karna) ka asar dekho. Bangalore mein 24–48 ghante baarish ho to kahan paani bharega? India mein har chhote hisse pe mausam alag hai, 9–25 km se neeche jaana hai. Baarish predict karne ke baad consequences simulate karo (±), jo sabse zyada fat sakta hai use pehle theek karo."*
+Our thinking: *"Take all of India's data, predict the future from the past, and see the effect of decisions (like narrowing a river by 10–15 m for a bridge). If it rains for 24–48 hours in Bangalore, where will water collect? Weather differs in every small part of India; we must go below 9–25 km. After predicting the rain, simulate the consequences (±), and fix first what is most likely to fail."*
 
-**Direction sahi hai. 4 corrections:**
+**The direction is right. 4 corrections:**
 
-### 3.1 Twin = sirf past se predict nahi
-Twin ke 3 kaam:
-- **Past data se train** (offline, ek baar).
-- **Live data se roz correct** (assimilation) — model retrain nahi hota, sirf state update hoti hai.
-- **What-if** — input badlo, asar dekho.
+### 3.1 A twin does not only predict from the past
+A twin has 3 jobs:
+- **Train on past data** (offline, once).
+- **Correct daily with live data** (assimilation) — the model is not retrained; only the state is updated.
+- **What-if** — change an input, see the effect.
 
-"Live model train karna" galat hai. Model offline train hota hai; live data se sirf state sudharti hai.
+"Training the model live" is wrong. The model is trained offline; live data only corrects the state.
 
-### 3.2 Chhote decisions weather nahi, impact badalte hain
-Nadi 10–15 m patli karne se **baarish ya temperature nahi badlega** (weather km-scale cheez hai). Asar **paani ke behaav** pe aata hai:
-- Same paani, patla rasta → upstream level badhta hai (afflux/backwater). Rough: width 100 → 85 m, same flow ke liye depth ~15–18% badhti hai.
-- Bridge ke neeche paani tez → pillars ke neeche mitti katti hai (scour).
-- Upstream colonies jo safe thi, doob sakti hain.
+### 3.2 Small decisions change the impact, not the weather
+Narrowing a river by 10–15 m **will not change rain or temperature** (weather works at km scale). The effect is on **how water flows**:
+- Same water, narrower channel → the upstream level rises (afflux/backwater). Rough: width 100 → 85 m, depth rises ~15–18% for the same flow.
+- Water is faster under the bridge → soil erodes under the pillars (scour).
+- Upstream colonies that were safe can flood.
 
 ```
-Weather layer  -> kitni baarish (input)
-Hydrology      -> kitna paani nadi/nale mein (runoff)
-Hydraulics     -> nadi patli to level kitna upar (decision ka asar yahan)
-Impact         -> kaunsi colony, road, bridge risk mein
+Weather layer  -> how much rain (input)
+Hydrology      -> how much water in the river/drain (runoff)
+Hydraulics     -> river narrower, so how much higher the level (the decision acts here)
+Impact         -> which colony, road, bridge is at risk
 ```
 
-Weather tab badalta hai jab decision bahut bada ho (hazaaron km² jungle katai, bada dam, poora sheher concrete).
+Weather changes only when the decision is very large (thousands of km² of deforestation, a big dam, a whole city in concrete).
 
-### 3.3 "Kahan paani bharega" — sirf sensors se nahi
-| Cheez | Source |
+### 3.3 "Where will water collect" — not from sensors alone
+| Item | Source |
 |---|---|
-| Zameen ki unchai | DEM — CartoDEM (Bhuvan) / SRTM 30 m |
-| Kitna concrete | Land use (Bhuvan LULC) |
-| Naale, jheelein | OpenStreetMap, BBMP storm-drain maps |
-| Pehle kahan bhara | BBMP flood-prone list, news (training labels) |
-| Live baarish | KSNDMC telemetric rain gauges (Karnataka mein hazaaron), IMD AWS, IMD Doppler radar |
-| Live naale ka level | BBMP storm-drain water-level sensors (kuch jagah) |
+| Ground elevation | DEM — CartoDEM (Bhuvan) / SRTM 30 m |
+| How much concrete | Land use (Bhuvan LULC) |
+| Drains, lakes | OpenStreetMap, BBMP storm-drain maps |
+| Where it flooded before | BBMP flood-prone list, news (training labels) |
+| Live rain | KSNDMC telemetric rain gauges (thousands in Karnataka), IMD AWS, IMD Doppler radar |
+| Live drain level | BBMP storm-drain water-level sensors (some places) |
 
-Flow: forecast → runoff (concrete zyada = zyada paani) → DEM se paani neeche behta hai → naale ki capacity kam padi to wahan bharega → purane waterlogging spots se check.
+Flow: forecast → runoff (more concrete = more water) → water flows downhill along the DEM → where drain capacity falls short, water collects → check against past waterlogging spots.
 
-**Risk:** live data ka clean public API mostly nahi hai — scrape ya officially maangna padega. Backup: IMERG satellite (~10 km, ~30 min delay) ya historical replay.
+**Risk:** live data mostly has no clean public API — we must scrape it or request it officially. Backup: IMERG satellite (~10 km, ~30 min delay) or historical replay.
 
-### 3.4 9–25 km se neeche: downscaling
-- **Input:** moti grid (ERA5 25 km, IMD 0.25°) + baarik static data (DEM 30 m, land use, coast distance, urban fraction).
-- **Target (asli sach):** ghane ground stations (KSNDMC), radar (~1 km), INSAT rain (~4 km).
-- Model seekhta hai: "is pahadi/concrete patch pe average se itni zyada/kam baarish."
-- Ground truth ghana ho tabhi kaam karega → **ek sheher ka pilot** (Bengaluru best). National view mota, pilot baarik.
+### 3.4 Going below 9–25 km: downscaling
+- **Input:** coarse grid (ERA5 25 km, IMD 0.25°) + fine static data (DEM 30 m, land use, coast distance, urban fraction).
+- **Target (ground truth):** dense ground stations (KSNDMC), radar (~1 km), INSAT rain (~4 km).
+- The model learns: "this hilly/concrete patch gets this much more/less rain than average."
+- It works only where ground truth is dense → **a one-city pilot** (Bengaluru is best). National view coarse, pilot fine.
 
-### 3.5 Baarish ke baad ke steps — ye soch sahi hai (stress-testing)
-1. **Ensemble:** 20–50 forecast (baarish ±10%, ±20 mm, timing aage-peeche).
-2. Har run pe **consequence chain:** baarish → naala overflow → underpass/road band → ambulance ka rasta → substation mein paani → bijli gayi → lake breach → basti doobi.
-3. **Ranking:** "50 mein se 38 runs mein Silk Board underpass doobta hai" = 76% risk → pehle theek karo.
-4. **Pehle action:** naala safai, pump, underpass band, evacuation.
+### 3.5 Steps after the rain — this thinking is right (stress-testing)
+1. **Ensemble:** 20–50 forecasts (rain ±10%, ±20 mm, timing earlier/later).
+2. A **consequence chain** for each run: rain → drain overflow → underpass/road closed → ambulance route → water in a substation → power cut → lake breach → slum flooded.
+3. **Ranking:** "Silk Board underpass floods in 38 of 50 runs" = 76% risk → fix it first.
+4. **First actions:** drain cleaning, pumps, close the underpass, evacuation.
 
-Ye Windy nahi karta — yahi asli USP hai.
+Windy does not do this — this is the real USP.
 
 ---
 
 ## 4. Concepts explained
 
-### 4.1 Baselines — persistence aur climatology
+### 4.1 Baselines — persistence and climatology
 
-Model ko **bina dimaag wale tareekon** se behtar saabit karna padta hai:
+The model must prove it beats **no-skill methods**:
 
-- **Persistence:** "kal bhi aaj jaisa." Aaj Pune 32 °C → kal ka forecast 32 °C. Mausam dheere badalta hai, isliye isko harana aasaan nahi.
-- **Climatology:** "har saal is din jo hota hai." 30 saal ka 15 July average 29.5 °C → forecast 29.5 °C.
+- **Persistence:** "tomorrow same as today." Pune is 32 °C today → tomorrow's forecast is 32 °C. Weather changes slowly, so this is not easy to beat.
+- **Climatology:** "what happens on this day every year." The 30-year average for 15 July is 29.5 °C → forecast 29.5 °C.
 
-**Example (asli = 31 °C):**
+**Example (actual = 31 °C):**
 
-| Tareeka | Forecast | Galti |
+| Method | Forecast | Error |
 |---|---|---|
 | Persistence | 32 °C | 1.0 °C |
 | Climatology | 29.5 °C | 1.5 °C |
-| **Humara model** | 30.8 °C | **0.2 °C** |
+| **Our model** | 30.8 °C | **0.2 °C** |
 
-Test ke 4 saal (2021–2024) ke har din, har cell pe average galti = **MAE**. Agar persistence MAE 1.0 aur model MAE 0.8 → **skill = 1 − 0.8/1.0 = 20%** ("persistence se 20% behtar").
+Average error over every day of the 4 test years (2021–2024), in every cell = **MAE**. If persistence MAE is 1.0 and model MAE is 0.8 → **skill = 1 − 0.8/1.0 = 20%** ("20% better than persistence").
 
-Kyun zaroori: judges yahi poochte hain; "90% accurate" bina comparison ke bekaar hai; agar model persistence ko nahi hara paa raha to bug hai.
+Why it matters: judges ask exactly this; "90% accurate" without a comparison is useless; if the model cannot beat persistence, there is a bug.
 
-Optional teesra comparison: **global model** (Open-Meteo se ECMWF/GFS). India pe usse behtar nikle to "India ke liye special" ka seedha proof.
+Optional third comparison: a **global model** (ECMWF/GFS from Open-Meteo). If we beat it over India, that is direct proof of "built for India".
 
 ### 4.2 Data assimilation
 
-Model kal raat forecast karta hai; aaj subah asli data aata hai; dono mein fark hota hai. **Assimilation** = model ki value ko asli data ki taraf khiskaana, aur aage ka forecast sudhri value se shuru karna.
+The model forecasts last night; real data arrives this morning; the two differ. **Assimilation** = move the model value toward the real data, and start the next forecast from the corrected value.
 
-**Analogy:** Google Maps tunnel mein speed se andaza lagata hai (model); bahar aate hi GPS signal se blue dot sahi jagah aa jaata hai (assimilation).
+**Analogy:** in a tunnel, Google Maps guesses your position from speed (model); once you are out, the GPS signal moves the blue dot to the right place (assimilation).
 
 **Example — Kolhapur:**
 - Model: 5 mm. Satellite (IMERG): 60 mm.
-- Model ki typical galti ±20 mm, satellite ki ±10 mm.
+- Typical model error ±20 mm, satellite error ±10 mm.
 
 ```
 K = 20² / (20² + 10²) = 400 / 500 = 0.8
-sahi value = model + K × (satellite − model)
-           = 5 + 0.8 × (60 − 5) = 49 mm
+corrected = model + K × (satellite − model)
+          = 5 + 0.8 × (60 − 5) = 49 mm
 ```
 
-Aas-paas ke cells bhi thode sudharte hain (jitna door, utna kam) — **Optimal Interpolation (OI)**.
+Nearby cells are corrected a little too (less the farther away they are) — **Optimal Interpolation (OI)**.
 
 ```
-Din 1: forecast
-Din 2: asli data -> correct -> naya forecast
-Din 3: asli data -> correct -> naya forecast ...
+Day 1: forecast
+Day 2: real data -> correct -> new forecast
+Day 3: real data -> correct -> new forecast ...
 ```
 
-**Iske bina twin nahi:** bina assimilation model apni alag duniya ban jaata hai (simulation). Assimilation se virtual India roz asli India se **sync** hota hai — mirror. Isliye PS mein "data assimilation" alag likha hai.
+**No twin without it:** without assimilation the model drifts into its own world (a simulation). Assimilation **syncs** the virtual India with the real India every day — a mirror. That is why the PS lists "data assimilation" separately.
 
-**Demo:** galti pehle 12 mm → baad mein 4 mm, aur agle din ka forecast bhi behtar.
+**Demo:** error 12 mm before → 4 mm after, and the next day's forecast is better too.
 
-(±20/±10 mm samjhane ke liye; asli mein gauge data se nikalne padenge.)
+(±20/±10 mm are for explanation; real values must come from gauge data.)
 
-### 4.3 Bengaluru rajakaluve — "naala patla karo"
+### 4.3 Bengaluru rajakaluve — "narrow the drain"
 
-**Rajakaluve:** Bengaluru mein nadi nahi, **jheelon ki chain** hai. Ek jheel bhare to extra paani naale se agli jheel mein. In bade stormwater naalon ko rajakaluve kehte hain (~800+ km network).
+**Rajakaluve:** Bengaluru has no river; it has a **chain of lakes**. When one lake fills, the extra water flows through a drain to the next lake. These large storm-water drains are called rajakaluve (~800+ km network).
 
-**Problem:** naalon pe kabza — deewar, compound, building, dhak ke parking. 10 m naala 5–6 m reh gaya, kahin gaayab. Jheelon pe bhi kabza. **Sept 2022** flood mein ORR, Yemalur, Bellandur doobe; baad mein BBMP ne encroachment drive chalaya.
+**Problem:** encroachment on drains — walls, compounds, buildings, drains covered for parking. A 10 m drain shrank to 5–6 m, and in places it vanished. Lakes are encroached too. In the **Sept 2022** flood ORR, Yemalur and Bellandur flooded; later BBMP ran an encroachment drive.
 
-**Bridge wale idea se connection:** Bengaluru mein wahi ho chuka hai — bridge ki jagah kabza. Physics same: *paani utna hi, rasta patla, jo nahi nikla wo phailega.*
+**Link to the bridge idea:** Bengaluru has already seen this — encroachment instead of a bridge. Same physics: *same water, narrower path, what cannot get out spreads.*
 
-**Numbers (simplified):** catchment 5 km², 3 ghante mein 100 mm baarish, ~70 mm runoff → 5,000,000 m² × 0.07 m = **3,50,000 m³**.
+**Numbers (simplified):** catchment 5 km², 100 mm rain in 3 hours, ~70 mm runoff → 5,000,000 m² × 0.07 m = **3,50,000 m³**.
 
-| | Original naala (10 m) | Kabze ke baad (6 m) |
+| | Original drain (10 m) | After encroachment (6 m) |
 |---|---|---|
 | Capacity | 10 × 2 × 1.5 = 30 m³/s | 6 × 2 × 1.5 = 18 m³/s |
-| 3 ghante mein nikla | 3,24,000 m³ | 1,94,400 m³ |
-| **Bacha paani** | 26,000 m³ | **1,55,600 m³** |
-| 0.5 m gehra phaile to | ~5 ha | **~31 ha** |
+| Drained in 3 hours | 3,24,000 m³ | 1,94,400 m³ |
+| **Water left over** | 26,000 m³ | **1,55,600 m³** |
+| If spread 0.5 m deep | ~5 ha | **~31 ha** |
 
-Naala 40% patla → doobne wala area ~**6 guna**.
+Drain 40% narrower → flooded area ~**6 times** larger.
 
-**Twin mein 3 use:**
-1. **Hindcast proof:** aaj ke patle naalon ke saath Sept 2022 chalao → wahi jagah doobe to bharosa.
-2. **Sudhaar what-if:** "ye 5 naale wapas chaude → kitne hotspot kam?" → kaunsa kabza pehle hatana.
-3. **Naye decision ka test:** builder ko naale pe 3 m chahiye → approval se pehle twin pe check.
+**3 uses in the twin:**
+1. **Hindcast proof:** run Sept 2022 with today's narrowed drains → if the same places flood, we can trust it.
+2. **Repair what-if:** "widen these 5 drains back → how many fewer hotspots?" → which encroachment to remove first.
+3. **Test a new decision:** a builder wants 3 m of a drain → check it on the twin before approval.
 
-**Dikkat:** naalon ki asli chaudai ka data mushkil — assumption (primary ~10 m, secondary ~4 m), pitch mein saaf bolna.
+**Difficulty:** data on real drain widths is hard to get — use assumptions (primary ~10 m, secondary ~4 m) and say so clearly in the pitch.
 
-### 4.4 Parali burning aur forest fire
+### 4.4 Crop-residue burning and forest fire
 
-Dono ki physics same: **aag → dhuan → hawa le jaati hai → kahin aur ki hawa kharab.**
+Both have the same physics: **fire → smoke → wind carries it → the air somewhere else gets worse.**
 
-#### Case 1: Parali → Delhi AQI
-- Oct–Nov mein Punjab-Haryana mein dhaan ki parali jalti hai.
-- Hawa north-west se (Punjab → Delhi).
-- Sardi mein **BLH (boundary layer height, hawa ki "chhat")** 200–300 m tak gir jaata hai → dhuan neeche phansa.
+#### Case 1: Crop-residue burning → Delhi AQI
+- In Oct–Nov, paddy residue is burned in Punjab-Haryana.
+- The wind blows from the north-west (Punjab → Delhi).
+- In winter the **BLH (boundary layer height, the "ceiling" of the air)** drops to 200–300 m → smoke is trapped near the ground.
 
 **Chain:**
 ```
-1. Aag kahan          -> satellite fire points
-2. Kitna dhuan        -> jala area × parali × emission factor
-3. Hawa kahan le gayi -> wind forecast se particles move
-4. Kitna ghana        -> dhuan ÷ (area × BLH)
-5. AQI                -> PM2.5 se AQI (CPCB formula)
-6. Action             -> alert, school band, construction ban, burning enforcement
+1. Where the fires are -> satellite fire points
+2. How much smoke      -> burned area × residue × emission factor
+3. Where wind took it  -> particles move with the wind forecast
+4. How dense           -> smoke ÷ (area × BLH)
+5. AQI                 -> AQI from PM2.5 (CPCB formula)
+6. Action              -> alert, close schools, construction ban, burning enforcement
 ```
 
-**Data:** NASA FIRMS (VIIRS 375 m), ISRO/IARI parali monitoring, Bhuvan fire alerts · ERA5/Open-Meteo (hawa, BLH) · CPCB stations / OpenAQ · **INSAT-3D/3DR AOD (MOSDAC)**.
+**Data:** NASA FIRMS (VIIRS 375 m), ISRO/IARI crop-residue monitoring, Bhuvan fire alerts · ERA5/Open-Meteo (wind, BLH) · CPCB stations / OpenAQ · **INSAT-3D/3DR AOD (MOSDAC)**.
 
-**Numbers (rough):** 10,000 ha jali.
+**Numbers (rough):** 10,000 ha burned.
 ```
-Parali ~6 t/ha, ~80% jali -> 4800 kg/ha
+Residue ~6 t/ha, ~80% burned -> 4800 kg/ha
 PM2.5 ~10 g/kg -> 48 kg/ha
 Total = 48 kg × 10,000 ha = 480 tonne PM2.5
 ```
-5% (24 t) Delhi (~1500 km²) pahuncha:
+5% (24 t) reaches Delhi (~1500 km²):
 
-| | BLH 300 m (sardi raat) | BLH 1000 m (dhoop dopahar) |
+| | BLH 300 m (winter night) | BLH 1000 m (sunny afternoon) |
 |---|---|---|
 | Volume | 4.5 × 10¹¹ m³ | 15 × 10¹¹ m³ |
 | **Extra PM2.5** | **~53 µg/m³** | **~16 µg/m³** |
 
-Same dhuan, sardi mein **3 guna nuksan** — mausam bhi decide karta hai.
+Same smoke, **3 times the harm** in winter — the weather decides too.
 
-**What-ifs:** burning 50% kam (Happy Seeder/bio-decomposer) → AQI kitna gira · kis din burning sabse khatarnak (hawa Delhi ki taraf + BLH neeche) → us din strict enforcement · hawa ki direction badli → dhuan kahan.
+**What-ifs:** 50% less burning (Happy Seeder/bio-decomposer) → how much AQI drops · on which day burning is most dangerous (wind toward Delhi + low BLH) → strict enforcement that day · wind direction changes → where the smoke goes.
 
-#### Case 2: Forest fire — Nainital ke paas 5,000 ha
-1. **Dhuan (turant):** Haldwani/Dehradun AQI agle 48 ghante.
-2. **Zameen garam (hafte):** NDVI gira, LST badha.
-3. **Monsoon mein flood/landslide:** jali zameen paani nahi sokhti → CN 70 → ~85–90 → zyada runoff, mitti beh, landslide risk.
+#### Case 2: Forest fire — 5,000 ha near Nainital
+1. **Smoke (immediate):** Haldwani/Dehradun AQI for the next 48 hours.
+2. **Ground heats up (weeks):** NDVI drops, LST rises.
+3. **Flood/landslide in the monsoon:** burned ground does not absorb water → CN 70 → ~85–90 → more runoff, soil washes away, landslide risk.
 
 ```
-Aag (April) -> dhuan -> AQI kharab
-           -> jungle khatam -> zameen garam
-           -> CN badha -> monsoon (July) mein zyada runoff -> flash flood/landslide
+Fire (April) -> smoke -> AQI worse
+             -> forest gone -> ground heats up
+             -> CN up -> more runoff in monsoon (July) -> flash flood/landslide
 ```
 
-Ek event ka asar mahino baad doosre system pe — yahi twin ka asli matlab.
+One event affects another system months later — this is what a twin really means.
 
-Optional: **fire danger index** (temperature, humidity, hawa, sookhe din) → what-if "+2 °C, −20% humidity → kaunse jungle red zone."
+Optional: **fire danger index** (temperature, humidity, wind, dry days) → what-if "+2 °C, −20% humidity → which forests are in the red zone."
 
-**Simple smoke model:** har fire point se 100 particles; har ghante hawa ki direction mein move + random spread + kuch girein; cell mein gino ÷ BLH = concentration. Map animation achha dikhta hai.
+**Simple smoke model:** 100 particles from each fire point; every hour, move them with the wind + random spread + some settle out; count per cell ÷ BLH = concentration. The map animation looks good.
 
-**Proof events:** Delhi Nov 2024 smog ("severe+") · Uttarakhand Apr–May 2024 aag.
+**Proof events:** Delhi Nov 2024 smog ("severe+") · Uttarakhand Apr–May 2024 fires.
 
-(Numbers rough; literature + CPCB calibration chahiye. Ye simple dispersion hai, WRF-Chem nahi.)
+(Numbers are rough; they need literature + CPCB calibration. This is simple dispersion, not WRF-Chem.)
 
-### 4.5 Jheel/nadi hata ke ghar banaye to kya badlega?
+### 4.5 What changes if a lake or river is removed to build houses?
 
-**Baarish nahi badlegi — ±1 mm bhi nahi.** Ek jheel/colony itni chhoti hai ki baarish pe asar naapa nahi ja sakta. Baarish tab thodi badalti hai jab **poora sheher** concrete ho (bade sheheron ke downwind side mein kuch %).
+**Rain will not change — not even by ±1 mm.** One lake or colony is too small for its effect on rain to be measured. Rain changes a little only when a **whole city** is concrete (a few % on the downwind side of large cities).
 
-**Jo badlega (example: 2 ha jheel bhar ke colony):**
+**What will change (example: a 2 ha lake filled for a colony):**
 
-| Kya badla | Kitna (rough) | Kyun |
+| What changed | How much (rough) | Why |
 |---|---|---|
-| Paani rokne ki jagah | 2 ha × 1.5 m = **30,000 m³ storage khatam** | Jheel ka paani ab sadkon/colonies mein |
-| Flood | 0.3 m gehra phaile to **~10 ha naya area** | Downstream/neeche |
-| Runoff | Us 2 ha pe CN ~98 | Seedha behta hai |
-| Zameen ka temperature (LST) | Paani ~28 °C → chhatein ~45 °C = **+10–15 °C** (garmi ki dopahar) | Evaporation ki thandak gayi, concrete garmi sokhta hai |
-| Hawa ka temperature (aas-paas) | **~+0.5–1.5 °C** | Hawa mix ho jaati hai |
-| Humidity | Thodi kam | Evaporation band |
-| Groundwater | Recharge kam, borewell level girega | Jheel ka paani zameen mein jaata tha |
-| Naalon ki chain | Agli jheel tak rasta toota | Paani naya rasta dhoondhta hai, aksar sadak |
+| Space to hold water | 2 ha × 1.5 m = **30,000 m³ of storage lost** | The lake's water now goes onto roads/colonies |
+| Flood | **~10 ha of new area** if spread 0.3 m deep | Downstream/low-lying |
+| Runoff | CN ~98 on those 2 ha | Flows straight off |
+| Ground temperature (LST) | Water ~28 °C → roofs ~45 °C = **+10–15 °C** (hot afternoon) | Evaporative cooling is lost, concrete absorbs heat |
+| Air temperature (nearby) | **~+0.5–1.5 °C** | The air mixes |
+| Humidity | Slightly lower | Evaporation stops |
+| Groundwater | Less recharge, borewell levels drop | Lake water used to soak into the ground |
+| Drain chain | Path to the next lake broken | Water finds a new path, often a road |
 
-**Nadi patli / floodplain pe ghar:** upstream level badhta hai · patle hisse mein tez paani, kinare aur pillars ke neeche mitti katti hai · floodplain ka extra paani ab gharon mein.
+**Narrower river / houses on the floodplain:** the upstream level rises · faster water in the narrow part erodes soil at the banks and under pillars · the floodplain's extra water now goes into homes.
 
-**Twin mein:**
-1. Map pe jheel select → "Remove + build houses".
-2. Layers update: LULC paani → concrete, storage 0, CN 98, naala chain toot.
-3. Flood engine dobara → naye hotspots laal.
-4. Heat engine dobara → LST garam.
-5. Pehle/baad side-by-side + table: "+10 ha flood, +12 °C LST, 3 naye hotspot".
+**In the twin:**
+1. Select a lake on the map → "Remove + build houses".
+2. Layers update: LULC water → concrete, storage 0, CN 98, drain chain broken.
+3. Flood engine runs again → new hotspots in red.
+4. Heat engine runs again → LST hotter.
+5. Before/after side-by-side + table: "+10 ha flood, +12 °C LST, 3 new hotspots".
 
 ---
 
 ## 5. Final Architecture
 
-### Ek line mein
-"India ka twin jo mausam predict karta hai, naye data se roz khud ko sahi karta hai, aur kisi bhi decision (naala patla, jheel bharna, parali jalana, jungle ki aag) ka asar pehle se dikha deta hai — kahan paani bharega, kahan dhuan jaayega, kahan garmi badhegi, aur pehle kya theek karna hai."
+### In one line
+"A twin of India that predicts the weather, corrects itself daily with new data, and shows in advance the effect of any decision (narrowing a drain, filling a lake, burning crop residue, a forest fire) — where water will collect, where smoke will go, where heat will rise, and what to fix first."
 
 ### Core idea
 ```
-Mausam (baarish, temperature, hawa)                       -> INPUT
+Weather (rain, temperature, wind)                         -> INPUT
         +
-Zameen ki halat (land use, naale, jheelein, jala area)    -> DECISION se badalti hai
+Land condition (land use, drains, lakes, burned area)     -> changed by a DECISION
         =
-Asar (flood, dhuan/AQI, garmi)                            -> OUTPUT
+Impact (flood, smoke/AQI, heat)                           -> OUTPUT
 ```
-Chhote decisions **mausam nahi**, **mausam ka asar** badalte hain. Har decision = **zameen ki layers mein edit**, phir engines dobara chalte hain.
+Small decisions change **the impact of the weather**, not **the weather**. Every decision = **an edit to the land layers**, then the engines run again.
 
-### Do level
-| Layer | Scale | Kaam |
+### Two levels
+| Layer | Scale | Job |
 |---|---|---|
-| **National twin** | Poora India, 0.25° (~25 km), daily | State, 3-din ML forecast, assimilation, skill — PS requirements |
+| **National twin** | All India, 0.25° (~25 km), daily | State, 3-day ML forecast, assimilation, skill — PS requirements |
 | **City twin (pilot)** | Bengaluru, 30 m DEM | Flood map, ensemble risk, Decision Lab, actions — USP |
-| **Regional smoke** | Punjab → Delhi, Uttarakhand | Parali + jungle aag ka dhuan |
+| **Regional smoke** | Punjab → Delhi, Uttarakhand | Smoke from crop-residue burning + forest fires |
 
-**Bengaluru kyun:** Sept 2022 flood ka hindcast proof; rajakaluve encroachment = natural "naala patla" what-if; dense KSNDMC gauges.
+**Why Bengaluru:** hindcast proof from the Sept 2022 flood; rajakaluve encroachment = a natural "narrow the drain" what-if; dense KSNDMC gauges.
 
 ### Diagram
 ```
                  ┌──────────────────────────────────────────────────┐
 DATA             │ IMD grids · INSAT/MOSDAC · IMERG · ERA5 wind/BLH │
-                 │ DEM · LULC · OSM (naale, jheel, assets)          │
+                 │ DEM · LULC · OSM (drains, lakes, assets)         │
                  │ FIRMS fire points · CPCB AQI                     │
                  └──────────────────────┬───────────────────────────┘
                                         │
 STATE            ┌──────────────────────▼───────────────────────────┐
-                 │ 1. Mausam state (national 0.25°, roz)            │
-                 │ 2. Zameen layers (city 30 m): LULC, CN,          │
-                 │    storage, naale, jheelein, jala hua area       │
+                 │ 1. Weather state (national 0.25°, daily)         │
+                 │ 2. Land layers (city 30 m): LULC, CN,            │
+                 │    storage, drains, lakes, burned area           │
                  └───────┬──────────────────────────┬───────────────┘
                          │                          │
 FORECAST         ┌───────▼────────┐        ┌────────▼─────────┐
                  │ ML forecast    │◄──────►│ Assimilation     │
-                 │ (3 din, 10     │  roz   │ (naya data aaya, │
-                 │  members)      │ correct│  state sudhri)   │
+                 │ (3 days, 10    │ daily  │ (new data in,    │
+                 │  members)      │ correct│  state corrected)│
                  └───────┬────────┘        └──────────────────┘
                          │
 DECISION         ┌───────▼──────────────────────────────────────────┐
 (what-if)        │ Scenario editor                                  │
-                 │ - forcing edit: baarish ×, ghante, hawa          │
-                 │ - land edit: naala patla, jheel hatao,           │
-                 │   concrete badhao, parali/jungle jalao           │
+                 │ - forcing edit: rain ×, hours, wind              │
+                 │ - land edit: narrow drain, remove lake,          │
+                 │   add concrete, burn crop residue/forest         │
                  └───────┬──────────────────────────────────────────┘
                          │
 IMPACT           ┌───────▼──────┐ ┌──────────────┐ ┌─────────────┐ ┌──────────────┐
@@ -454,7 +454,7 @@ ENGINES          │ Flood        │ │ Smoke        │ │ Heat        │ �
                                           │
 RISK             ┌────────────────────────▼─────────────────────────┐
                  │ Ensemble (30 runs) -> probability -> ranking     │
-                 │ -> action list (kya pehle theek karna hai)       │
+                 │ -> action list (what to fix first)               │
                  └────────────────────────┬─────────────────────────┘
                                           │
 UI               ┌────────────────────────▼─────────────────────────┐
@@ -465,106 +465,106 @@ UI               ┌────────────────────
 ### Modules
 
 **1. National forecast**
-- IMD 1990–2024 (baarish 0.25°, temperature 1° → 0.25°).
-- UNet: 7 din in → 3 din out. 10 members (MC-dropout).
+- IMD 1990–2024 (rain 0.25°, temperature 1° → 0.25°).
+- UNet: 7 days in → 3 days out. 10 members (MC-dropout).
 - Train 1990–2018, validate 2019–2020, test 2021–2024.
-- Persistence + climatology se compare (MAE, skill %).
+- Compare with persistence + climatology (MAE, skill %).
 - Fallback: XGBoost.
 
 **2. Assimilation**
-- `sahi = model + K × (observation − model)` (Optimal Interpolation).
-- Agla forecast sudhri value se. Demo: galti pehle vs baad.
+- `corrected = model + K × (observation − model)` (Optimal Interpolation).
+- The next forecast starts from the corrected value. Demo: error before vs after.
 
-**3. Zameen layers (decisions yahin lagte hain)** — Bengaluru 30 m:
+**3. Land layers (decisions are applied here)** — Bengaluru 30 m:
 
-| Layer | Kya batata hai |
+| Layer | What it tells |
 |---|---|
-| LULC | Concrete, ped, khet, paani |
-| CN | Kitna paani behega |
-| Storage | Jheel/talaab kitna rok sakta hai |
-| Naale | Rasta + capacity |
-| Burned | Jala hua area |
+| LULC | Concrete, trees, farmland, water |
+| CN | How much water will run off |
+| Storage | How much a lake/pond can hold |
+| Drains | Path + capacity |
+| Burned | Burned area |
 
 **4. Flood engine**
-1. Runoff: `Q = (P − 0.2S)² / (P + 0.8S)`, `S = 25400/CN − 254`. CN: concrete 98, open 79, ped 70, paani 100. (P = 200, CN = 80 → ~140 mm.)
-2. Naala capacity = chaudai × gehrai × speed; usse zyada = extra paani.
-3. Extra paani pehle jheelein bharega, phir phailega.
-4. HAND (Height Above Nearest Drainage): level h dhundho jahan Σ max(h − HAND, 0) × cell area = extra volume; depth = max(h − HAND, 0). `pysheds` mein `compute_hand`.
-4b. **Routing (cascade):** ~1 km units upstream → downstream jude hain. Har unit: apna runoff + upar se aaya paani → jheel bharo → naale ki capacity tak aage bhejo → floodplain pe max 2 m tak rukta hai → baaki aage behta hai. (Bengaluru ki jheel-chain jaisa.) Real DEM pe: prepare ~20 s (cached), ek run ~0.3 s, 30-run ensemble ~10 s.
+1. Runoff: `Q = (P − 0.2S)² / (P + 0.8S)`, `S = 25400/CN − 254`. CN: concrete 98, open 79, trees 70, water 100. (P = 200, CN = 80 → ~140 mm.)
+2. Drain capacity = width × depth × speed; anything above it = extra water.
+3. Extra water fills the lakes first, then spreads.
+4. HAND (Height Above Nearest Drainage): find the level h where Σ max(h − HAND, 0) × cell area = extra volume; depth = max(h − HAND, 0). `compute_hand` in `pysheds`.
+4b. **Routing (cascade):** ~1 km units are linked upstream → downstream. Each unit: its own runoff + water from upstream → fill the lake → pass water on up to the drain capacity → hold up to 2 m on the floodplain → the rest flows on. (Like Bengaluru's lake chain.) On the real DEM: prepare ~20 s (cached), one run ~0.3 s, 30-run ensemble ~10 s.
 5. Depth > 0.3 m = **hotspot**.
 
-**5. Smoke engine** — FIRMS points (ya user ki lagayi aag) → emission → particles hawa ke saath → ÷ (area × BLH) → PM2.5 → AQI. Check: CPCB + INSAT AOD.
+**5. Smoke engine** — FIRMS points (or a fire the user places) → emission → particles move with the wind → ÷ (area × BLH) → PM2.5 → AQI. Check: CPCB + INSAT AOD.
 
-**6. Heat engine** — har land type ka typical LST satellite se seekho; land use badla to LST fark map pe.
+**6. Heat engine** — learn the typical LST of each land type from satellite; when land use changes, show the LST difference on the map.
 
 **6b. Vegetation engine**
-- **Kya karta hai:** hariyali (NDVI), fasal ki paani ki kami (crop water stress), ped/park ka cooling asar, aur jungle kitna sookha hai (fire fuel).
-- **Input:** baarish, temperature, soil moisture (SMAP), NDVI history (MODIS/VEDAS), land use.
+- **What it does:** greenery (NDVI), crop water shortage (crop water stress), the cooling effect of trees/parks, and how dry the forest is (fire fuel).
+- **Input:** rain, temperature, soil moisture (SMAP), NDVI history (MODIS/VEDAS), land use.
 - **Output:**
-  - NDVI change map (ped lagaye → badha, jungle kata/jala → gira, phir dheere recovery).
-  - Fasal stress + yield loss: `loss = Ky × (1 − ETa/ETm)` (soybean Ky ≈ 0.85 → ETa/ETm 0.6 pe ~34% loss).
-  - Fuel dryness → fire danger index (smoke engine ko feed).
-- **Doosre engines se link:** NDVI ↑ → heat engine (LST ↓) + flood (CN ↓, kam runoff) · burned → NDVI ↓ → CN ↑ · sookha jungle → fire risk ↑.
-- **What-ifs:** "is polygon mein 10,000 ped/park", "jungle kaato", "monsoon 2 hafte late → fasal", "heatwave during grain-filling".
+  - NDVI change map (trees planted → up, forest cut/burned → down, then slow recovery).
+  - Crop stress + yield loss: `loss = Ky × (1 − ETa/ETm)` (soybean Ky ≈ 0.85 → ~34% loss at ETa/ETm 0.6).
+  - Fuel dryness → fire danger index (feeds the smoke engine).
+- **Links to other engines:** NDVI ↑ → heat engine (LST ↓) + flood (CN ↓, less runoff) · burned → NDVI ↓ → CN ↑ · dry forest → fire risk ↑.
+- **What-ifs:** "10,000 trees/park in this polygon", "cut the forest", "monsoon 2 weeks late → crops", "heatwave during grain-filling".
 
-**6c. Built-up types (kya bana, aur kahan bana)**
+**6c. Built-up types (what is built, and where)**
 
-Har construction ek jaisa nahi. **Type** aur **jagah** dono matter karte hain:
+Not all construction is the same. Both **type** and **location** matter:
 
-| Type | CN | Heat | Extra asar |
+| Type | CN | Heat | Extra effect |
 |---|---|---|---|
-| Ghar/building (residential) | ~92–98 | LST ↑ | — |
-| **Factory** | ~98 | LST ↑ + factory ki apni garmi (anthropogenic heat) | **Emission source** → smoke engine (PM2.5 per ghanta, user/category se) |
+| House/building (residential) | ~92–98 | LST ↑ | — |
+| **Factory** | ~98 | LST ↑ + the factory's own heat (anthropogenic heat) | **Emission source** → smoke engine (PM2.5 per hour, from user/category) |
 | Road / parking | ~98 | LST ↑ (dark surface) | — |
-| Solar farm / open | CN thoda ↑ | — | — |
+| Solar farm / open | CN slightly ↑ | — | — |
 
-| Kahan bana | Extra asar |
+| Where it is built | Extra effect |
 |---|---|
-| **Jheel/talaab ke upar** | Storage khatam (jaise 2 ha × 1.5 m = 30,000 m³), naalon ki chain toot, LST +10–15 °C patch pe |
-| **Naale/nadi ke upar ya kinare** | Naala width ↓ → capacity ↓, upstream level ↑ |
-| **Jungle/hariyali ke upar** | NDVI ↓, LST ↑, CN ↑ |
-| **Khuli/oonchi zameen** | Sirf apna runoff + garmi — sabse kam nuksan |
+| **On a lake/pond** | Storage lost (e.g. 2 ha × 1.5 m = 30,000 m³), drain chain broken, LST +10–15 °C on the patch |
+| **On or beside a drain/river** | Drain width ↓ → capacity ↓, upstream level ↑ |
+| **On forest/greenery** | NDVI ↓, LST ↑, CN ↑ |
+| **Open/high ground** | Only its own runoff + heat — least harm |
 
-System **khud detect karega** ki polygon kis cheez ke upar hai (layers se) aur sahi asar lagayega. Isse "factory jheel pe banao vs khuli zameen pe" jaisa comparison seedha mil jaata hai.
+The system will **detect by itself** what the polygon sits on (from the layers) and apply the right effect. This gives a direct comparison such as "factory on a lake vs on open land".
 
-**7. Cascade** — ek edit ("jungle jala") saare engines mein: dhuan → AQI, ped gaye → garmi + NDVI ↓, CN badha → monsoon flood risk.
+**7. Cascade** — one edit ("forest burned") flows through all engines: smoke → AQI, trees gone → heat + NDVI ↓, CN up → monsoon flood risk.
 
-**8. Ensemble aur risk**
-- Input perturb (baarish ±20%, timing ±, hawa direction ±), 30 runs → probability.
-- Assets (OSM: underpass, hospital, substation, school, basti) × probability → ranking.
-- **Action rules:** underpass → band · naala → safai/pump · substation → pehle band · hospital → rasta khula · basti → alert · AQI severe → school band, construction ban, burning strict.
+**8. Ensemble and risk**
+- Perturb inputs (rain ±20%, timing ±, wind direction ±), 30 runs → probability.
+- Assets (OSM: underpass, hospital, substation, school, slum) × probability → ranking.
+- **Action rules:** underpass → close · drain → clean/pump · substation → shut down first · hospital → keep the route open · slum → alert · AQI severe → close schools, construction ban, strict burning enforcement.
 
 ### Scenario list
 
 | Type | Scenario | Engine |
 |---|---|---|
-| Mausam | Baarish ×1.5, 48 ghante | Flood |
-| Mausam | +2 °C | Heat |
-| Mausam | Hawa ki direction badli | Smoke |
-| Zameen | Naala 30% patla | Flood |
-| Zameen | Jheel hatao, ghar banao | Flood + Heat |
-| Zameen | 20% extra concrete | Flood + Heat |
-| Zameen | Kabza hatao, naala wapas chauda | Flood (sudhaar) |
-| Aag | Punjab mein X ha parali | Smoke |
-| Aag | Parali 50% kam | Smoke (sudhaar) |
-| Aag | Uttarakhand 5,000 ha jungle | Smoke + Heat + Flood (monsoon) |
+| Weather | Rain ×1.5, 48 hours | Flood |
+| Weather | +2 °C | Heat |
+| Weather | Wind direction changed | Smoke |
+| Land | Drain 30% narrower | Flood |
+| Land | Remove lake, build houses | Flood + Heat |
+| Land | 20% extra concrete | Flood + Heat |
+| Land | Remove encroachment, widen drain back | Flood (repair) |
+| Fire | X ha of crop residue in Punjab | Smoke |
+| Fire | 50% less crop-residue burning | Smoke (repair) |
+| Fire | Uttarakhand 5,000 ha forest | Smoke + Heat + Flood (monsoon) |
 
-Upar ki list sirf examples hai. What-if **open-ended** hai — neeche dekho.
+The list above is only examples. What-if is **open-ended** — see below.
 
-### What-if: koi bhi condition (open-ended)
+### What-if: any condition (open-ended)
 
-User fixed sliders tak limited nahi hai. **Koi bhi condition** 4 sawaalon mein tootti hai:
+The user is not limited to fixed sliders. **Any condition** breaks down into 4 questions:
 
-| Sawaal | Example |
+| Question | Example |
 |---|---|
-| **Kya** (kaunsa variable/layer) | baarish, temperature, hawa, humidity, BLH, land use, NDVI, albedo, naala, jheel, aag |
-| **Kahan** | poora India, state, district, city, ward, map pe banaya polygon, point, ek jheel/naala |
-| **Kab** | aaj se 3 din, monsoon onset, specific dates, kitne ghante |
-| **Kitna** (operation) | set (= 150 mm), add (+2 °C), multiply (×1.5), shift (monsoon 14 din late), remove/replace (jheel → concrete) |
+| **What** (which variable/layer) | rain, temperature, wind, humidity, BLH, land use, NDVI, albedo, drain, lake, fire |
+| **Where** | all of India, state, district, city, ward, polygon drawn on the map, point, one lake/drain |
+| **When** | the next 3 days, monsoon onset, specific dates, how many hours |
+| **How much** (operation) | set (= 150 mm), add (+2 °C), multiply (×1.5), shift (monsoon 14 days late), remove/replace (lake → concrete) |
 
-Har condition ek **structured edit** ban jaati hai. Do target:
-- **forcing** (mausam input): `rain, tmax, tmin, humidity, wind_speed, wind_dir, blh, monsoon_onset`
-- **land** (zameen layers): `lulc, impervious_pct, ndvi, albedo, drain_width, lake_storage, burned, fire_emission`
+Every condition becomes a **structured edit**. Two targets:
+- **forcing** (weather input): `rain, tmax, tmin, humidity, wind_speed, wind_dir, blh, monsoon_onset`
+- **land** (land layers): `lulc, impervious_pct, ndvi, albedo, drain_width, lake_storage, burned, fire_emission`
 
 ```json
 {
@@ -578,12 +578,12 @@ Har condition ek **structured edit** ban jaati hai. Do target:
 }
 ```
 
-**Input ke 3 tareeke:**
-1. **Sliders** — common cheezon ke liye (neeche minimum list).
-2. **Map pe draw** — polygon banao → "kya badalna hai" chuno (jheel hatao, concrete, aag, ped lagao).
-3. **Text box (natural language)** — *"Bellandur jheel bhar do aur 3 din 150 mm baarish karo"* → LLM isko upar wale JSON mein badalta hai (schema se validate) → user ko parsed edits dikhte hain confirm ke liye → engines chalte hain. **LLM sirf translate karta hai, calculation nahi.**
+**3 ways to give input:**
+1. **Sliders** — for common things (minimum list below).
+2. **Draw on the map** — draw a polygon → choose "what to change" (remove lake, concrete, fire, plant trees).
+3. **Text box (natural language)** — *"Fill Bellandur lake and make it rain 150 mm for 3 days"* → the LLM turns this into the JSON above (validated against the schema) → the user sees the parsed edits to confirm → the engines run. **The LLM only translates; it does no calculation.**
 
-**Coverage matrix — kaunsa edit kis engine ko chalata hai:**
+**Coverage matrix — which edit runs which engine:**
 
 | Edit | Flood | Smoke | Heat | Vegetation | Forecast |
 |---|---|---|---|---|---|
@@ -597,24 +597,24 @@ Har condition ek **structured edit** ban jaati hai. Do target:
 | drain_width, lake_storage | ✅ | | | | |
 | burned, fire_emission | ✅ (CN) | ✅ | ✅ | ✅ | |
 
-**Honest rules (physically galat jawab nahi dena):**
-- **Scale rule:** chhota edit (ek jheel, ek building, ek naala) → forcing (baarish/temperature field) **nahi badlega**; sirf impact engines chalenge. Twin explain karega: *"Itne chhote badlaav ka baarish pe naapne layak asar nahi hota; asar flood/garmi pe hai."*
-- **Unsupported:** jo variable koi engine model nahi karta (jaise earthquake, cloud seeding) → *"Ye twin ye model nahi karta"* — andaza nahi lagana.
-- **Combine + compare:** kai edits ek saath; Scenario A vs B vs baseline side-by-side.
+**Honest rules (never give a physically wrong answer):**
+- **Scale rule:** a small edit (one lake, one building, one drain) **will not change** the forcing (rain/temperature field); only the impact engines run. The twin will explain: *"A change this small has no measurable effect on rain; the effect is on flooding/heat."*
+- **Unsupported:** a variable that no engine models (e.g. earthquake, cloud seeding) → *"This twin does not model this"* — do not guess.
+- **Combine + compare:** several edits at once; Scenario A vs B vs baseline side-by-side.
 
-**Minimum sliders jo zaroor kaam karne chahiye** (VARUNA jaise existing solution ki parity + humare extra):
+**Minimum sliders that must work** (parity with existing solutions such as VARUNA + our extras):
 
 | Slider | Range (draft) | Impact |
 |---|---|---|
-| Δ Air temperature | −3 se +5 °C | Heat stress, heatwave days |
-| Δ Rainfall | −50% se +200% | Flood, drought, crop stress |
-| Urban greening (NDVI) | 0 se +0.6 | Cooling (LST ↓) |
-| Cool-roof albedo | 0 se +0.6 | Cooling (LST ↓) |
-| Added built-up | 0 se +50% | Runoff ↑, LST ↑ |
-| Baarish duration | 1–72 ghante | Flood |
-| Naala width cut | 0–80% | Flood |
-| Jheel encroachment | on/off per jheel | Flood + Heat |
-| Fire area / parali burning | 0–50,000 ha | Smoke/AQI |
+| Δ Air temperature | −3 to +5 °C | Heat stress, heatwave days |
+| Δ Rainfall | −50% to +200% | Flood, drought, crop stress |
+| Urban greening (NDVI) | 0 to +0.6 | Cooling (LST ↓) |
+| Cool-roof albedo | 0 to +0.6 | Cooling (LST ↓) |
+| Added built-up | 0 to +50% | Runoff ↑, LST ↑ |
+| Rain duration | 1–72 hours | Flood |
+| Drain width cut | 0–80% | Flood |
+| Lake encroachment | on/off per lake | Flood + Heat |
+| Fire area / crop-residue burning | 0–50,000 ha | Smoke/AQI |
 | Wind direction / BLH | ±90°, 200–2000 m | Smoke/AQI |
 
 Impact layers (output): **heat-stress index, AQI, cooling Δ °C, flood depth/probability, hotspots + actions.**
@@ -629,29 +629,29 @@ scenario.compare(run_a, run_b) -> diff maps + table
 
 ### Data sources
 
-| Cheez | Source |
+| Item | Source |
 |---|---|
-| Baarish/temperature history | IMD gridded (`imdlib`) |
-| Satellite baarish | NASA IMERG (Earthdata login), INSAT-3DR (MOSDAC) |
+| Rain/temperature history | IMD gridded (`imdlib`) |
+| Satellite rain | NASA IMERG (Earthdata login), INSAT-3DR (MOSDAC) |
 | LST, AOD | INSAT-3D/3DR (MOSDAC), MODIS |
-| Hawa, BLH | ERA5 / Open-Meteo |
+| Wind, BLH | ERA5 / Open-Meteo |
 | DEM | CartoDEM (Bhuvan) / SRTM 30 m |
 | Land use | Bhuvan LULC / ESA WorldCover 10 m |
-| Naale, jheelein, assets | OpenStreetMap, BBMP maps |
-| Aag | NASA FIRMS, Bhuvan fire alerts |
+| Drains, lakes, assets | OpenStreetMap, BBMP maps |
+| Fire | NASA FIRMS, Bhuvan fire alerts |
 | AQI | CPCB stations, OpenAQ |
-| Flood ka sach | BBMP flood-prone list, news |
+| Flood ground truth | BBMP flood-prone list, news |
 | Live gauges (stretch) | KSNDMC, IMD AWS, IMD Doppler radar |
 
 ### Interfaces (contract)
 
 ```python
-# Mausam
+# Weather
 national.load_state(date) -> Dataset[rain, tmax, tmin]          # 0.25°
 national.forecast(state, days=3, members=10) -> Dataset
 national.assimilate(xb, obs) -> Dataset
 
-# Zameen + decisions
+# Land + decisions
 land.load(city="blr") -> Layers                                   # LULC, CN, storage, drains, burned
 land.apply_edits(layers, edits) -> Layers
 # edits = [{"type": "narrow_drain", "id": 12, "pct": 30},
@@ -660,7 +660,7 @@ land.apply_edits(layers, edits) -> Layers
 #          {"type": "burn", "geom": polygon},
 #          {"type": "build", "kind": "factory", "geom": polygon, "emission_pm25_kg_h": 5},
 #          {"type": "plant_trees", "geom": polygon, "ndvi_add": 0.3}]
-# "build" ke liye system khud detect karega ki geom jheel/naala/jungle/khuli zameen pe hai
+# for "build", the system detects by itself whether geom is on a lake/drain/forest/open land
 
 # Engines
 flood.run(rain_series, layers) -> depth[H, W]
@@ -673,99 +673,99 @@ risk.ensemble(engine, inputs, n=30) -> (prob[H, W], hotspots)
 risk.actions(hotspots) -> table[name, type, prob, value, action]
 ```
 
-Stack: Python, xarray, imdlib, torch, pysheds, rasterio, geopandas, osmnx, streamlit, pydeck. Alag backend nahi — Streamlit functions direct call karta hai.
+Stack: Python, xarray, imdlib, torch, pysheds, rasterio, geopandas, osmnx, streamlit, pydeck. No separate backend — Streamlit calls the functions directly.
 
 ### Dashboard tabs
-1. **National Twin** — aaj ka mausam, 3-din forecast, accuracy, assimilation pehle/baad.
+1. **National Twin** — today's weather, 3-day forecast, accuracy, assimilation before/after.
 2. **City Flood Twin** — Bengaluru flood probability map.
-3. **Decision Lab** — sliders + map pe draw + text box (koi bhi condition), parsed edits confirm, pehle/baad aur Scenario A vs B side-by-side.
-4. **Smoke & Fire** — parali → Delhi, jungle aag → Uttarakhand, dhuan animation.
-5. **Risk & Actions** — top 10 khatre + actions.
-6. **Hindcasts** — teen asli events.
+3. **Decision Lab** — sliders + draw on the map + text box (any condition), confirm parsed edits, before/after and Scenario A vs B side-by-side.
+4. **Smoke & Fire** — crop-residue burning → Delhi, forest fire → Uttarakhand, smoke animation.
+5. **Risk & Actions** — top 10 hazards + actions.
+6. **Hindcasts** — three real events.
 
 ### Proof (real events)
-| Event | Kya dikhana |
+| Event | What to show |
 |---|---|
-| Bengaluru Sept 2022 flood | Model hotspots vs sach mein doobi jagah |
-| Delhi Nov 2024 smog | Fire points + hawa se AQI spike (CPCB compare) |
-| Uttarakhand Apr–May 2024 aag | Dhuan ka rasta + NDVI/LST badlaav |
+| Bengaluru Sept 2022 flood | Model hotspots vs places that really flooded |
+| Delhi Nov 2024 smog | AQI spike from fire points + wind (CPCB compare) |
+| Uttarakhand Apr–May 2024 fires | Smoke path + NDVI/LST change |
 
 ### Demo flow (3–4 min)
 1. India forecast + accuracy + assimilation.
-2. Alert: Bengaluru mein bhaari baarish.
-3. Flood probability map → top 10 khatre + actions.
-4. **Decision Lab:** jheel hatao → +10 ha flood, LST garam; naala wapas chauda → hotspots kam.
-5. **Smoke:** Punjab parali → Delhi AQI, "sardi ki raat 3 guna nuksan".
-6. **Cascade:** jungle aag → July mein flood risk.
-7. Hindcast proof → limits → aage ka plan (radar, KSNDMC, aur sheher).
+2. Alert: heavy rain in Bengaluru.
+3. Flood probability map → top 10 hazards + actions.
+4. **Decision Lab:** remove a lake → +10 ha flood, LST hotter; widen a drain back → fewer hotspots.
+5. **Smoke:** Punjab crop-residue burning → Delhi AQI, "3 times the harm on a winter night".
+6. **Cascade:** forest fire → flood risk in July.
+7. Hindcast proof → limits → next steps (radar, KSNDMC, more cities).
 
-### Kya nahi banana
-- WRF / WRF-Chem jaisa bada model.
+### What not to build
+- A large model like WRF / WRF-Chem.
 - Live model retraining.
-- Poora India 1 km pe.
-- Alag React frontend/backend.
-- Chhote decisions ka baarish pe asar (physically sahi nahi).
+- All of India at 1 km.
+- A separate React frontend/backend.
+- The effect of small decisions on rain (not physically correct).
 
-**Time bache to:** Bengaluru baarish 1 km downscale, KSNDMC gauge data, INSAT LST layer, fire danger index.
+**If time is left:** Bengaluru rain downscaled to 1 km, KSNDMC gauge data, INSAT LST layer, fire danger index.
 
-### Priority (team ne sab MVP mein rakha hai — ye order sirf tab jab kuch atke)
+### Priority (the team kept everything in the MVP — use this order only if something gets stuck)
 1. National forecast + assimilation (PS base).
 2. Flood engine + Decision Lab + built-up types (main USP).
 3. Heat + Vegetation engine (VARUNA parity sliders).
 4. Smoke engine + cascade.
-5. Text-box what-if (LLM) — sliders/map hamesha backup.
+5. Text-box what-if (LLM) — sliders/map are always the backup.
 
 ### Principles
-- **Synthetic data kabhi nahi** — data na mile to ruko aur batao.
-- Har formula ka chhota test (jaise P = 200, CN = 80 → ~140 mm).
-- Saare engines **screening models** hain, poore hydraulic/chemistry simulation nahi — pitch mein yahi bolna.
+- **Never synthetic data** — if data is missing, stop and say so.
+- A small test for every formula (e.g. P = 200, CN = 80 → ~140 mm).
+- All engines are **screening models**, not full hydraulic/chemistry simulations — say exactly this in the pitch.
 
 ### Risks
-- Scope bada (3 engines) → priority follow karo.
-- Downloads slow (Bhuvan, Earthdata, MOSDAC) → accounts + downloads sabse pehle.
-- Live sensor API shayad nahi → replay mode safety net.
-- Naalon ki chaudai / jheelon ki gehrai ka data mushkil → assumptions, saaf bolna.
+- Large scope (3 engines) → follow the priority order.
+- Slow downloads (Bhuvan, Earthdata, MOSDAC) → accounts + downloads first.
+- A live sensor API may not exist → replay mode as the safety net.
+- Data on drain widths / lake depths is hard to get → use assumptions and state them clearly.
 
 ---
 
 ## Appendix A — Earlier execution plan (team + timeline)
 
-> Abhi architecture stage hai, task division baad mein. Ye reference ke liye rakha hai (45 ghante, 4 log, Claude Max).
+> Still at the architecture stage; tasks will be divided later. Kept for reference (45 hours, 4 people, Claude Max).
 
 **Roles (draft):**
-- **P1 Data:** downloads (IMD, IMERG, DEM, LULC, OSM, BBMP list), baad mein live fetcher + smoke data (FIRMS, hawa, CPCB).
+- **P1 Data:** downloads (IMD, IMERG, DEM, LULC, OSM, BBMP list), later the live fetcher + smoke data (FIRMS, wind, CPCB).
 - **P2 ML:** baselines, UNet, ensemble, assimilation, metrics.
 - **P3 City engine:** runoff, flood (HAND), ensemble, actions, tests.
 - **P4 Product:** Streamlit skeleton (mock data), tabs, hindcast story, slides, video, deploy.
 
 **Timeline (draft):**
 
-| Ghanta | Milestone |
+| Hour | Milestone |
 |---|---|
-| 0–2 | Contract, repo, setup, downloads chalu, dashboard skeleton |
-| 2–12 | Parallel build (stubs ke against) |
-| **12** | **Checkpoint 1:** kachcha end-to-end (national map + Bengaluru flood map) |
-| 12–24 | Asli model, ensemble, what-if, assimilation |
-| **24** | **Checkpoint 2:** saare features asli data pe |
+| 0–2 | Contract, repo, setup, start downloads, dashboard skeleton |
+| 2–12 | Parallel build (against stubs) |
+| **12** | **Checkpoint 1:** rough end-to-end (national map + Bengaluru flood map) |
+| 12–24 | Real model, ensemble, what-if, assimilation |
+| **24** | **Checkpoint 2:** all features on real data |
 | 24–34 | Hindcast, accuracy, actions, polish |
 | **34** | **Feature freeze** |
 | 34–40 | Deploy, slides, video |
 | 40–45 | Practice ×2, buffer |
 
-Neend: 5 ghante each, pairs mein staggered; checkpoint pe koi na soye.
+Sleep: 5 hours each, staggered in pairs; nobody sleeps at a checkpoint.
 
-**Pehle se karna (rules allow karein to):** MOSDAC registration (approval mein din lag sakte hain), NASA Earthdata login, data pre-download, hackathon rules mein pre-written code / repo reuse check.
+**Do in advance (if the rules allow):** MOSDAC registration (approval can take days), NASA Earthdata login, pre-download data, check the hackathon rules on pre-written code / repo reuse.
 
-**Claude rules:** har session `CLAUDE.md` + `CONTRACT.md` padhe · apne folder mein kaam · synthetic data nahi · har formula ka test · har 2 ghante commit · contract chaaron ki agreement se hi badle.
+**Claude rules:** every session reads `CLAUDE.md` + `CONTRACT.md` · work in your own folder · no synthetic data · a test for every formula · commit every 2 hours · change the contract only with the agreement of all four.
 
 ---
 
 ## Appendix B — Unverified items / open questions
 
-- Official PS5 PDF nahi mila — PS summary participant ki copy se hai.
-- `imdlib` ka real-time data, BBMP flood-prone list, OSM pe Bengaluru naalon/jheelon ki coverage — check nahi kiya.
-- KSNDMC / BBMP / IMD AWS ka live data kis form mein milta hai, API hai ya nahi — **sabse bada blocker**, pehle confirm karo.
-- INSAT AOD ka MOSDAC format, IARI parali reports public hain ya nahi — check nahi kiya.
-- Saare example numbers (afflux 15–18%, runoff 70 mm, naala speed 1.5 m/s, parali 6 t/ha, EF 10 g/kg, 5% Delhi tak, jheel 1.5 m storage, LST +10–15 °C) **samjhane ke liye rough** hain — asli values literature/data se lene honge.
-- Existing repos run/audit nahi kiye; unke accuracy numbers unke apne claims hain.
-- Approval times, training time, hindcast fit — estimates, test nahi kiye.
+- Official PS5 PDF not found — the PS summary comes from a participant's copy.
+- `imdlib` real-time data, the BBMP flood-prone list, OSM coverage of Bengaluru drains/lakes — not checked.
+- In what form KSNDMC / BBMP / IMD AWS live data is available, and whether there is an API — **the biggest blocker**, confirm first.
+- MOSDAC format of INSAT AOD, whether IARI crop-residue reports are public — not checked.
+- All example numbers (afflux 15–18%, runoff 70 mm, drain speed 1.5 m/s, crop residue 6 t/ha, EF 10 g/kg, 5% reaching Delhi, lake 1.5 m storage, LST +10–15 °C) are **rough, for explanation** — real values must come from literature/data.
+- Existing repos were not run or audited; their accuracy numbers are their own claims.
+- Approval times, training time, hindcast fit — estimates, not tested.

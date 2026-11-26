@@ -6,10 +6,10 @@ Uses pyosmium (one streaming pass, a few minutes). Same output layers as downloa
 waterways, lakes, assets, roads, industrial.
 Run: .venv/bin/python scripts/osm_from_pbf.py
 """
+
 import geopandas as gpd
 import osmium
 import shapely.wkb
-
 from _common import BBOX, RAW, write_source
 
 PBF = RAW / "osm" / "southern-zone-latest.osm.pbf"
@@ -18,8 +18,26 @@ X0, Y0, X1, Y1 = BBOX["blr"]
 WATERWAYS = {"drain", "canal", "stream", "river"}
 ROADS = {"trunk", "primary", "secondary"}
 AMENITY = {"hospital", "school", "clinic"}
-KEEP = ["name", "waterway", "width", "tunnel", "intermittent", "natural", "water", "amenity", "power",
-        "highway", "layer", "voltage", "beds", "ref", "lanes", "bridge", "landuse", "industrial"]
+KEEP = [
+    "name",
+    "waterway",
+    "width",
+    "tunnel",
+    "intermittent",
+    "natural",
+    "water",
+    "amenity",
+    "power",
+    "highway",
+    "layer",
+    "voltage",
+    "beds",
+    "ref",
+    "lanes",
+    "bridge",
+    "landuse",
+    "industrial",
+]
 
 
 def inside(loc) -> bool:
@@ -35,14 +53,18 @@ def row(obj, geom):
 
 if __name__ == "__main__":
     if not PBF.exists():
-        raise SystemExit(f"Missing {PBF}. Download: curl -L -o '{PBF}' "
-                         "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf")
+        raise SystemExit(
+            f"Missing {PBF}. Download: curl -L -o '{PBF}' "
+            "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf"
+        )
     wkb = osmium.geom.WKBFactory()
     out = {k: [] for k in ("waterways", "lakes", "assets", "roads", "industrial")}
-    fp = (osmium.FileProcessor(str(PBF))
-          .with_locations()
-          .with_areas(osmium.filter.KeyFilter("natural", "landuse", "amenity", "power"))
-          .with_filter(osmium.filter.KeyFilter("waterway", "natural", "amenity", "power", "tunnel", "landuse", "highway")))
+    fp = (
+        osmium.FileProcessor(str(PBF))
+        .with_locations()
+        .with_areas(osmium.filter.KeyFilter("natural", "landuse", "amenity", "power"))
+        .with_filter(osmium.filter.KeyFilter("waterway", "natural", "amenity", "power", "tunnel", "landuse", "highway"))
+    )
     for obj in fp:
         t = obj.tags
         try:
@@ -80,6 +102,9 @@ if __name__ == "__main__":
         gdf = gdf.dropna(axis=1, how="all") if len(gdf) else gdf
         gdf.to_file(OUT, layer=name, driver="GPKG")
         print(f"  {name}: {len(gdf)} features")
-    write_source(RAW / "osm", "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
-                 "OpenStreetMap, ODbL (c) OpenStreetMap contributors",
-                 f"Geofabrik extract clipped to blr bbox {BBOX['blr']} with pyosmium")
+    write_source(
+        RAW / "osm",
+        "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
+        "OpenStreetMap, ODbL (c) OpenStreetMap contributors",
+        f"Geofabrik extract clipped to blr bbox {BBOX['blr']} with pyosmium",
+    )

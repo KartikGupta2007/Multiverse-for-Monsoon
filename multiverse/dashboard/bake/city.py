@@ -1,7 +1,9 @@
 """Bake the Bengaluru block for the landing page: DEM, land cover colours and flood-engine depth for five storms.
 
-Needs the city layers (bridge/engines, MONSOON_CITY_DATA). Usage, from multiverse/:  .venv/bin/python -m dashboard.bake.city
+Needs the city layers (bridge/engines, MONSOON_CITY_DATA).
+Usage, from multiverse/:  .venv/bin/python -m dashboard.bake.city
 """
+
 import json
 from pathlib import Path
 
@@ -16,8 +18,18 @@ OUT = Path(__file__).resolve().parents[1] / "web" / "public" / "geo"
 N = 1024
 RAIN = [50, 100, 150, 200, 250]
 HOURS = 24
-COLORS = {10: "#4f7f4a", 20: "#869860", 30: "#a3ad78", 40: "#c4b98a", 50: "#ece3d6", 60: "#d6c09c", 80: "#2a9fa4",
-          90: "#6f9c88", 95: "#4f7f4a", 100: "#a3ad78"}
+COLORS = {
+    10: "#4f7f4a",
+    20: "#869860",
+    30: "#a3ad78",
+    40: "#c4b98a",
+    50: "#ece3d6",
+    60: "#d6c09c",
+    80: "#2a9fa4",
+    90: "#6f9c88",
+    95: "#4f7f4a",
+    100: "#a3ad78",
+}
 
 
 def to(a, n=N, how=Image.BOX):
@@ -29,11 +41,13 @@ def main():
     H = flood.prepare(L)
     dem = ndimage.gaussian_filter(L.dem, 2)
     lo, hi = float(np.percentile(dem, 0.1)), float(dem.max())
-    Image.fromarray((np.clip((to(dem, 512) - lo) / (hi - lo), 0, 1) * 255).astype("uint8")).save(OUT / "blr_height.webp", quality=92)
+    Image.fromarray((np.clip((to(dem, 512) - lo) / (hi - lo), 0, 1) * 255).astype("uint8")).save(
+        OUT / "blr_height.webp", quality=92
+    )
 
     lut = np.full((256, 3), 0.8)
     for k, c in COLORS.items():
-        lut[k] = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        lut[k] = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     rgb = lut[L.lulc]
     rgb[L.lake_id > 0] = lut[80]
     gy, gx = np.gradient(ndimage.gaussian_filter(L.dem, 1.0))
@@ -48,10 +62,23 @@ def main():
         depths.append(to(ndimage.grey_dilation(np.clip(d, 0, 1.0), size=3)))  # thin channels stay visible at 1024 px
     lake = to((L.lake_id > 0).astype("float32"))
     q = lambda a: (np.clip(a, 0, 1) * 255).astype("uint8")  # noqa: E731
-    Image.fromarray(np.dstack([q(depths[0]), q(depths[1]), q(depths[2])])).save(OUT / "blr_flood_a.webp", quality=80, method=6)
-    Image.fromarray(np.dstack([q(depths[3]), q(depths[4]), q(lake)])).save(OUT / "blr_flood_b.webp", quality=80, method=6)
-    (OUT / "blr.json").write_text(json.dumps({"bbox": config.BBOX["blr"], "elev": [lo, hi], "hours": HOURS, "storms": meta,
-                                              "threshold_m": flood.HOTSPOT_DEPTH_M}))
+    Image.fromarray(np.dstack([q(depths[0]), q(depths[1]), q(depths[2])])).save(
+        OUT / "blr_flood_a.webp", quality=80, method=6
+    )
+    Image.fromarray(np.dstack([q(depths[3]), q(depths[4]), q(lake)])).save(
+        OUT / "blr_flood_b.webp", quality=80, method=6
+    )
+    (OUT / "blr.json").write_text(
+        json.dumps(
+            {
+                "bbox": config.BBOX["blr"],
+                "elev": [lo, hi],
+                "hours": HOURS,
+                "storms": meta,
+                "threshold_m": flood.HOTSPOT_DEPTH_M,
+            }
+        )
+    )
     print(meta, [f"{p.name} {p.stat().st_size // 1024} KB" for p in sorted(OUT.glob("blr*"))])
 
 

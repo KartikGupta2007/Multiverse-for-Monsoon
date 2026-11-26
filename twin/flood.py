@@ -5,6 +5,7 @@ grouped into ~1 km reaches ("units") linked upstream -> downstream. Routing in t
 own runoff + upstream outflow, fills its lakes, passes up to drain capacity × duration downstream, and the rest
 floods the unit's lowest ground first (Height Above Nearest Drainage).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -20,23 +21,27 @@ if not hasattr(np, "in1d"):
     np.in1d = np.isin  # shortcut: pysheds 0.5 still calls np.in1d (removed in numpy 2.4); drop when pysheds fixes it
 
 HOTSPOT_DEPTH_M = 0.3
-STREAM_MIN_AREA_M2 = 0.25e6   # rough: cells draining ≥ 0.25 km² count as channels (plus all OSM drains)
-UNIT_TILE_M = 1000            # shortcut: reaches = channel cells grouped by 1 km tiles; upgrade to true reach segmentation
+STREAM_MIN_AREA_M2 = 0.25e6  # rough: cells draining ≥ 0.25 km² count as channels (plus all OSM drains)
+UNIT_TILE_M = 1000  # shortcut: reaches = channel cells grouped by 1 km tiles; upgrade to true reach segmentation
 DEFAULT_CAPACITY = 3 * 1.5 * 1.2  # rough: small natural channel (3 m × 1.5 m × 1.2 m/s) where OSM has no drain
-CAPACITY_FACTOR = 0.5  # calibrated (rough): Sept 2022 hindcast vs BBMP flood spots, silted drains carry ~half design flow
-FLOODPLAIN_STAGE_M = 1.0  # calibrated (rough), Sept 2022 hindcast: a reach ponds water up to this level above its channel, the rest flows on downstream
+CAPACITY_FACTOR = (
+    0.5  # calibrated (rough): Sept 2022 hindcast vs BBMP flood spots, silted drains carry ~half design flow
+)
+# calibrated (rough), Sept 2022 hindcast: a reach ponds water up to this level above its channel; the rest flows on
+# downstream
+FLOODPLAIN_STAGE_M = 1.0
 
 
 @dataclass
 class Hydro:
-    hand: np.ndarray      # m above nearest drainage, NaN where undefined
-    unit: np.ndarray      # int32 drainage unit per cell, -1 = none
-    stream: np.ndarray    # bool channel mask
+    hand: np.ndarray  # m above nearest drainage, NaN where undefined
+    unit: np.ndarray  # int32 drainage unit per cell, -1 = none
+    stream: np.ndarray  # bool channel mask
     n_units: int
-    drain_units: dict     # drain id -> np.ndarray of unit ids it crosses
-    order: np.ndarray = None   # flat indices of valid cells sorted by (unit, hand); makes run() ~10x faster
-    down: np.ndarray = None    # downstream unit per unit (-1 = leaves the grid); None = no routing
-    topo: np.ndarray = None    # units ordered upstream -> downstream
+    drain_units: dict  # drain id -> np.ndarray of unit ids it crosses
+    order: np.ndarray = None  # flat indices of valid cells sorted by (unit, hand); makes run() ~10x faster
+    down: np.ndarray = None  # downstream unit per unit (-1 = leaves the grid); None = no routing
+    topo: np.ndarray = None  # units ordered upstream -> downstream
 
     def __post_init__(self):
         if self.order is None:
@@ -54,7 +59,7 @@ def runoff_mm(P_mm, cn) -> np.ndarray:
     return np.divide(Pe**2, denom, out=np.zeros(np.broadcast(Pe, denom).shape), where=denom > 0)
 
 
-def _cache_path(layers) -> "config.Path":
+def _cache_path(layers) -> config.Path:
     h = hashlib.md5(layers.dem.tobytes())
     h.update(str(list(layers.transform)).encode())
     h.update(f"{STREAM_MIN_AREA_M2}|{UNIT_TILE_M}".encode())
@@ -67,8 +72,16 @@ def prepare(layers, cache: bool = True) -> Hydro:
     path = _cache_path(layers)
     if cache and path.exists():
         z = np.load(path, allow_pickle=True)
-        return Hydro(z["hand"], z["unit"], z["stream"], int(z["n_units"]), z["drain_units"].item(),
-                     z["order"], z["down"], z["topo"])
+        return Hydro(
+            z["hand"],
+            z["unit"],
+            z["stream"],
+            int(z["n_units"]),
+            z["drain_units"].item(),
+            z["order"],
+            z["down"],
+            z["topo"],
+        )
 
     from pysheds.grid import Grid
     from pysheds.sview import Raster, ViewFinder
@@ -83,14 +96,21 @@ def prepare(layers, cache: bool = True) -> Hydro:
 
     drain_ids = np.zeros(dem.shape, "int32")
     if len(layers.drains):
-        drain_ids = features.rasterize(((g, i) for g, i in zip(layers.drains.geometry, layers.drains["id"])),
-                                       out_shape=dem.shape, transform=layers.transform, fill=0,
-                                       all_touched=True, dtype="int32")
+        drain_ids = features.rasterize(
+            ((g, i) for g, i in zip(layers.drains.geometry, layers.drains["id"], strict=False)),
+            out_shape=dem.shape,
+            transform=layers.transform,
+            fill=0,
+            all_touched=True,
+            dtype="int32",
+        )
     stream = (acc * layers.cell_area_m2 >= STREAM_MIN_AREA_M2) | (drain_ids > 0)
 
     # HAND against the raw DEM so real depressions (old lake beds, low spots) flood first
-    stream_r = Raster(stream, viewfinder=ViewFinder(affine=layers.transform, shape=dem.shape,
-                                                    crs=pyproj.Proj("epsg:4326"), nodata=False))
+    stream_r = Raster(
+        stream,
+        viewfinder=ViewFinder(affine=layers.transform, shape=dem.shape, crs=pyproj.Proj("epsg:4326"), nodata=False),
+    )
     idx = np.asarray(grid.compute_hand(fdir, raw, stream_r, return_index=True)).astype("int64")
     ok = idx >= 0
     hand = np.full(dem.shape, np.nan)
@@ -107,9 +127,17 @@ def prepare(layers, cache: bool = True) -> Hydro:
     hydro = Hydro(hand.astype("float32"), unit, stream, n_units, drain_units, down=down, topo=topo)
     if cache:
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(path, hand=hydro.hand, unit=unit, stream=stream, n_units=n_units,
-                            drain_units=np.array(drain_units, dtype=object), order=hydro.order,
-                            down=down, topo=topo)
+        np.savez_compressed(
+            path,
+            hand=hydro.hand,
+            unit=unit,
+            stream=stream,
+            n_units=n_units,
+            drain_units=np.array(drain_units, dtype=object),
+            order=hydro.order,
+            down=down,
+            topo=topo,
+        )
     return hydro
 
 
@@ -133,7 +161,7 @@ def unit_network(unit, acc, fdir, n_units):
     down = np.full(n_units, -1, "int32")
     out_acc = np.zeros(n_units)
     out_acc[out_units] = fa[out_cells]
-    for u, cell in zip(out_units, out_cells):
+    for u, cell in zip(out_units, out_cells, strict=False):
         r, c = divmod(int(cell), W)
         for _ in range(H + W):  # walk until the flow leaves this unit
             dr, dc = D8.get(int(fdir[r, c]), (0, 0))
@@ -209,11 +237,12 @@ def unit_capacity(layers, hydro: Hydro) -> np.ndarray:
     has_drain = np.zeros(hydro.n_units, bool)
     cuts = {}  # drain id -> [(units under a construction footprint, factor)]
     for cut in getattr(layers, "drain_cuts", []):
-        m = features.geometry_mask([cut["geom"]], out_shape=hydro.unit.shape, transform=layers.transform,
-                                   invert=True, all_touched=True)
+        m = features.geometry_mask(
+            [cut["geom"]], out_shape=hydro.unit.shape, transform=layers.transform, invert=True, all_touched=True
+        )
         cuts.setdefault(int(cut["id"]), []).append((np.unique(hydro.unit[m & (hydro.unit >= 0)]), cut["factor"]))
-    for did, w, d, v in zip(layers.drains["id"], layers.drains["width_m"], layers.drains["depth_m"],
-                            layers.drains["velocity_ms"]):
+    dr = layers.drains
+    for did, w, d, v in zip(dr["id"], dr["width_m"], dr["depth_m"], dr["velocity_ms"], strict=True):
         units = hydro.drain_units.get(int(did))
         if units is None or not len(units):
             continue
@@ -242,7 +271,9 @@ def run(layers, hydro: Hydro, rain_mm, duration_h: float, lake_fill: float = 0.0
     include = layers.lake_id.ravel() == 0  # lakes = storage, not flood ground
     flat_u, flat_h = hydro.unit.ravel(), hydro.hand.ravel()
     ok = (flat_u >= 0) & np.isfinite(flat_h) & include
-    hold = np.bincount(flat_u[ok], weights=np.maximum(FLOODPLAIN_STAGE_M - flat_h[ok], 0.0) * A, minlength=hydro.n_units)
+    hold = np.bincount(
+        flat_u[ok], weights=np.maximum(FLOODPLAIN_STAGE_M - flat_h[ok], 0.0) * A, minlength=hydro.n_units
+    )
     excess = route(v_in, storage, drained, hydro, hold)
     return fill_sorted(hydro, include, excess, A)
 
