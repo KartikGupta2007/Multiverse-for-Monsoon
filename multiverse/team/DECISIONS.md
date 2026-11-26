@@ -83,3 +83,8 @@ Act on what it prints (issues addressed to you first), then continue your task.
 The public submission repo is built from `multiverse/` as its root, never from the WEATHER root (D8).
 - Code that `bridge/` needs from `../twin` is copied into `bridge/` at that point, offline engines only.
 - That copy never includes the weather downloaders (`twin/met.py`, `twin/national/data.py`).
+
+## D13: `impact/params.npz` is committed
+- Small per-cell statistics from the training years (t2m p95 and soil-water means per month, about 110 kB).
+- Not a time series and not used by the forecast.
+- Committed so the dashboard works on a clean clone. It is rebuilt with `python -m impact.build_params`.

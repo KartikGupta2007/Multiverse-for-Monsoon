@@ -60,7 +60,9 @@ def val_scores(net, st, xv, yv_phys, dv, norm, dev, bs=256) -> dict:
 def run_stage(net, opt, st, xt, yt, dt, k, epochs, lr, dev, bs, val, log):
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=epochs * math.ceil(len(xt) / bs))
     w = lat_w(xt.shape[-2]).to(dev)
-    best = (-1e9, None)
+    v0 = val_scores(net, st, *val, dev)  # a stage keeps the incoming weights unless it beats them on validation
+    best = (v0["score"], {k2: v2.detach().cpu().clone() for k2, v2 in net.state_dict().items()})
+    log(f"K={k} start: val mean ss_persist {v0['score']:.3f}")
     for ep in range(epochs):
         net.train()
         perm = torch.randperm(len(xt))
