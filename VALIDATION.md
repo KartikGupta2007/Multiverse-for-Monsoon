@@ -114,8 +114,14 @@ half; it did not help (test r 0.14 vs 0.12) and was dropped.
   literature value, so it is set to 0: in daytime MODIS data concrete heats a place through the vegetation it removes.
   Albedo has no measured layer and keeps its literature value. Script: `scripts/calibrate_heat.py`.
 
-## 6. What is not validated
+## 6. Crop water stress (FAO-33 water balance on observed IMD data)
 
-- Vegetation / crop-yield engine (FAO-33 formula, literature coefficients) — no crop-yield ground truth used.
+No yield data were used, so this is a plausibility check only: rice sown 15 June, scored to 30 Sept.
+Karnataka box mean yield-loss proxy **0.28 in 2023** (deficient monsoon; most taluks declared drought) vs **0.07 in
+2022**. India mean 0.19 vs 0.12. Ignores irrigation (irrigated Punjab/Haryana rice shows stress it does not feel).
+
+## 7. What is not validated
+
+- Crop-yield numbers themselves (see 6) — no yield ground truth used.
 - Text what-if parsing — rule-based fallback is unit-tested; the LLM path needs a working API key.
 - Live forecasts (2026) rely on IMD real-time data, which IMD marks provisional.
