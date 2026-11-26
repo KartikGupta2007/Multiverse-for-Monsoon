@@ -159,3 +159,12 @@ The public submission repo is built from `multiverse/` as its root, never from t
   - the `DEMO.md` update;
   - removing Streamlit, only after full QA passes.
 - D11 (route string only in `dashboard/client.py`), D14, D16 and the D18 guardrails still apply.
+
+## D22: City layers are D14-clean (from Data Claude's check on #80)
+- The earlier twin's city NDVI (a MODIS 2023-24 median) and its heat coefficients (fitted on 2023-24 MODIS
+  land-surface temperature) are inside the hidden test window, so `bridge/engines` no longer reads either.
+  - NDVI comes from the land-cover class defaults.
+  - City heat uses the literature coefficients (`DEFAULT_COEFS`, marked rough).
+- The Bengaluru layers were rebuilt with `ndvi_source: class_default`. The flood results are unchanged.
+- Default data folder: `multiverse/data/city/` (gitignored), or `MONSOON_CITY_DATA`.
+- The remaining static layers are allowed under D14: DEM, WorldCover 2021, WorldPop 2020, OSM, BBMP drains, wards.

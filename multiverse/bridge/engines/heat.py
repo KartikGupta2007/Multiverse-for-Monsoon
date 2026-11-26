@@ -19,13 +19,9 @@ DEFAULT_COEFS = {
 
 
 def current_coefs() -> dict:
-    """MODIS-calibrated coefficients (data/processed/heat_coefs.json, scripts/calibrate_heat.py) if present,
-    else the rough literature DEFAULT_COEFS."""
-    import json
-
-    from bridge.engines import config
-    p = config.PROCESSED / "heat_coefs.json"
-    return json.loads(p.read_text()) if p.exists() else dict(DEFAULT_COEFS)
+    """The rough literature DEFAULT_COEFS. D14: the earlier twin's MODIS-fitted coefficients (heat_coefs.json) were
+    fitted on 2023-24 land-surface temperature, inside the hidden test window, so they are never used here."""
+    return dict(DEFAULT_COEFS)
 
 
 def _lst_anom(L, c):

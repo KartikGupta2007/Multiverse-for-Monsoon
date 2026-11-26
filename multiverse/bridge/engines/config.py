@@ -1,13 +1,14 @@
 """Paths and regions for the vendored India Climate Twin engines (offline only; no credentials, no downloaders).
 
 City layers (DEM, drains, lakes, buildings, population, land cover) are static data that never go into git.
-They are read from MONSOON_CITY_DATA (a folder holding raw/ and processed/), or from data/ next to multiverse/.
+They are read from MONSOON_CITY_DATA (a folder holding processed/blr_layers, plus raw/ only to rebuild them), or
+from multiverse/data/city/ (gitignored). Rebuild: python -c "from bridge.engines.land import build_city; build_city('blr')".
 """
 import os
 from pathlib import Path
 
 _HERE = Path(__file__).resolve()
-DATA = Path(os.environ.get("MONSOON_CITY_DATA", _HERE.parents[3] / "data"))
+DATA = Path(os.environ.get("MONSOON_CITY_DATA", _HERE.parents[2] / "data" / "city"))  # multiverse/data/city (gitignored)
 RAW = DATA / "raw"
 PROCESSED = DATA / "processed"
 

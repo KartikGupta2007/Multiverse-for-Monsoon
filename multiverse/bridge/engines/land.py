@@ -175,12 +175,8 @@ def build_city(city: str = "blr"):
     ndvi, albedo = defaults[lulc, 1].copy(), defaults[lulc, 2].copy()
     meta = {"dem_source": dem_src, "lulc_source": "worldcover_2021", "ndvi_source": "class_default",
             "albedo_source": "class_default"}
-    modis = config.PROCESSED / f"{city}_ndvi_modis.npy"  # scripts/calibrate_heat.py: MODIS 2023-24 median, city grid
-    if modis.exists():
-        m = np.load(modis)
-        if m.shape == ndvi.shape:
-            ndvi = np.where(np.isfinite(m), m, ndvi).astype("float32")
-            meta["ndvi_source"] = "modis_mod13q1_2023_2024_median"
+    # D14: the earlier twin's MODIS NDVI file is a 2023-24 median (inside the hidden test window), so it is never
+    # read here; NDVI comes from the land-cover class defaults instead.
 
     osm = config.need(config.RAW / "osm" / f"osm_{city}.gpkg", "Run scripts/download_osm.py (DATA_SOURCES.md §3).")
     lakes = gpd.read_file(osm, layer="lakes").to_crs("EPSG:4326")
