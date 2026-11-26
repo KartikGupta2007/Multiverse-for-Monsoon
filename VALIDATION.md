@@ -69,6 +69,15 @@ guessing with the same flooded area would score).
 | Whole localities (suburbs), 1 km | 13 / 16 | 81 % | 76 % | ≈ chance (no claim) |
 | Calibration list (BBMP, 250 m) — in-sample | 215 / 399 | 54 % | 34 % | 1.6× |
 
+**Satellite-only nowcast** (NASA IMERG rain for the same day instead of IMD gauges; same lakes, same parameters,
+no re-tuning): named spots **8 / 20 (40 %) vs 21 % by chance = 1.9×**; localities 13 / 16 (81 %) vs 51 % = 1.6×.
+Satellite rain alone points to the right streets, and flags less of the city than the gauge run. (2022 uses IMERG
+Final; live use would rely on IMERG Late, available ~14 h after the day.)
+
+**Forecast-driven outlook** (`twin.outlook.city_flood_outlook`, UNet members → flood engine): the forecast issued on
+4 Sept 2022 gave ~3 mm for 5 Sept, so it raised no warning — the forecast, not the flood engine, is the weak link
+for sudden convective bursts; the satellite nowcast above is the path that worked.
+
 **Same storm, lakes assumed empty**: named spots 1 / 20 (5 %, below chance 17 %). The state of the lakes decides
 whether the east-Bengaluru lake valley floods — the twin needs lake levels as a live input.
 
