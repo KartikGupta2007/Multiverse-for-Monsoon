@@ -89,7 +89,7 @@ DRAIN_DEFAULT = {
     "tertiary": (2.5, 1.2, 1.2),
 }
 SWD_KML = "opencity_storm_drains_blr_2022.kml"
-WARDS_KML = "opencity_wards_blr_2023.kml"
+WARDS_KML = "opencity_wards_blr_2022.kml"  # BBMP ward map, 243 wards (OpenCity, public domain); ships in git (D26)
 LAKE_STORAGE_DEPTH_M = 1.5  # rough: free storage above normal water level
 ENCROACH_DRAIN_FRAC = 0.5  # rough: a building across a drain blocks half its width
 
@@ -412,7 +412,9 @@ def _boundaries():
             w = gpd.read_file(wards).to_crs("EPSG:4326")
             frames.append(
                 gpd.GeoDataFrame(
-                    {"name": w["name_en"].astype(str).str.strip()}, geometry=w.geometry.values, crs="EPSG:4326"
+                    {"name": w["name_en" if "name_en" in w else "WardName"].astype(str).str.strip()},  # 2023 / 2022 map
+                    geometry=w.geometry.values,
+                    crs="EPSG:4326",
                 )
             )
         _BOUNDARIES = pd.concat(frames, ignore_index=True) if frames else gpd.GeoDataFrame(geometry=[])
