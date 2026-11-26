@@ -31,13 +31,15 @@
   }
   function paint() {
     if (!scene) return
-    if (!all) { scene.s.drape = 0; scene.s.columns = 0; scene.touch(); values = undefined; return }
+    if (!all) { scene.s.drape = 0; scene.s.columns = 0; scene.s.rain = 0; scene.touch(); values = undefined; return }
     values = slice(all, 0, k)
     const ramp = CHANNELS[k].ramp
     scene.setRamp(ramp); scene.setFields(IndiaScene.field(values, ramp))
-    const cols = k === 1
-    scene.s.drape = cols ? 0.55 : 1; scene.s.columns = cols ? 1 : 0; scene.s.mix = 0
-    if (cols) scene.ensureColumns()
+    // rain as on the Twin: the coloured field (sea included) with rain falling, slanted by the same day's wind
+    const wet = k === 1
+    scene.s.drape = 1; scene.s.columns = 0; scene.s.mix = 0; scene.s.sea = wet ? 1 : 0
+    scene.setRain(wet ? values : null, slice(all, 0, 2), slice(all, 0, 3))
+    scene.s.rain = wet ? 1 : 0
     scene.touch()
   }
   $effect(() => { k; paint() })

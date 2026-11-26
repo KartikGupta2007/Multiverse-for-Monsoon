@@ -23,7 +23,7 @@ export interface SceneState {
 }
 
 /** Rain per cell in mm/day for one particle, and the day's 10 m wind that slants it. */
-const MM_PER_DROP = 4, MAX_DROPS = 16
+const MIN_MM = 3, MM_PER_DROP = 2, MAX_DROPS = 40, FALL = 0.07  // FALL in world units (10° = 1): rain stays over its cell
 
 const SMOKE_BOX = [71, 26, 82, 34] as const
 const INTERP = THREE.LinearFilter
@@ -162,36 +162,39 @@ const CITY_FRAG = /* glsl */ `
     gl_FragColor = vec4(col, uDim);
   }`
 
-// Falling rain: one point sprite per drop, a slanted streak drawn in the fragment shader.
-// drop = (x, ground y, z, phase seed); move = (drift x, drift z per fall, speed, storm 0..1)
+// Falling rain: one point sprite per drop, a thin streak that tapers to a bright head, drawn in the fragment shader.
+// drop = (x, ground y, z, phase seed); move = (drift x, drift z per fall, falls per second, storm 0..1); amt = rain 0..1
 const RAIN_VERT = /* glsl */ `
-  uniform float uTime, uRain, uScale; attribute vec4 drop, move; varying float vA, vStorm, vSlant;
+  uniform float uTime, uRain, uScale, uFall, uSize, uPale; attribute vec4 drop, move; attribute float amt; varying float vA, vStorm, vSlant;
   void main() {
     float ph = fract(drop.w + uTime * move.z);
-    vec3 p = vec3(drop.x + move.x * ph, drop.y + 0.32 * (1.0 - ph), drop.z + move.y * ph);
+    vec3 p = vec3(drop.x + move.x * ph, drop.y + uFall * (1.0 - ph), drop.z + move.y * ph);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     // screen slant of the motion: project a point a little further along the fall
-    vec4 q = projectionMatrix * modelViewMatrix * vec4(p + vec3(move.x, -0.32, move.y) * 0.05, 1.0);
+    vec4 q = projectionMatrix * modelViewMatrix * vec4(p + vec3(move.x, -uFall, move.y) * 0.05, 1.0);
     vec2 d = q.xy / q.w - gl_Position.xy / gl_Position.w;
-    vSlant = clamp(d.x / min(d.y, -1e-4), -1.2, 1.2);
-    gl_PointSize = (11.0 + 12.0 * move.w) * uScale / max(-mv.z, 0.3);
-    vA = uRain * smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.82, 1.0, ph));
+    vSlant = clamp(d.x / min(d.y, -1e-4), -1.0, 1.0);
+    gl_PointSize = (10.0 + 6.0 * move.w) * uSize * uScale / max(-mv.z, 0.3);
+    // appears under the cloud base, fades out just above the ground
+    vA = uRain * (0.45 + 0.55 * amt) * smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
     vStorm = move.w;
   }`
 const RAIN_FRAG = /* glsl */ `
-  varying float vA, vStorm, vSlant;
+  uniform float uPale; varying float vA, vStorm, vSlant;
   void main() {
     vec2 c = gl_PointCoord - 0.5; c.y = -c.y;
     vec2 dir = normalize(vec2(vSlant, -1.0));
-    float across = abs(c.x * dir.y - c.y * dir.x), along = abs(dot(c, dir));
-    float w = mix(0.07, 0.1, vStorm);
-    float a = (1.0 - smoothstep(w, w + 0.06, across)) * (1.0 - smoothstep(0.3, 0.5, along));
-    vec3 core = mix(vec3(0.93, 0.97, 1.0), vec3(0.80, 0.88, 0.97), vStorm);
-    vec3 edge = mix(vec3(0.16, 0.38, 0.62), vec3(0.05, 0.16, 0.36), vStorm);
-    vec3 col = mix(edge, core, 1.0 - smoothstep(0.0, w + 0.03, across));
-    if (a * vA < 0.02) discard;
-    gl_FragColor = vec4(col, a * vA * mix(0.78, 0.95, vStorm));
+    float across = abs(c.x * dir.y - c.y * dir.x), along = dot(c, dir);
+    float w = mix(0.04, 0.055, vStorm);
+    // soft across, faint tail (along < 0) to a brighter head (along > 0)
+    float a = exp(-pow(across / w, 2.0)) * smoothstep(-0.48, 0.15, along) * (1.0 - smoothstep(0.3, 0.46, along));
+    vec3 col = mix(vec3(0.42, 0.58, 0.74), vec3(0.93, 0.97, 1.0), exp(-pow(across / (0.55 * w), 2.0)));
+    col = mix(col, col * vec3(0.82, 0.87, 0.95), vStorm);
+    col = mix(col, vec3(0.86, 0.92, 0.98), uPale);  // close-up rain: soft pale streaks, no dark edge
+    a *= vA;
+    if (a < 0.015) discard;
+    gl_FragColor = vec4(col, a);
   }`
 
 export class IndiaScene {
@@ -215,7 +218,7 @@ export class IndiaScene {
   private bank = new THREE.Group()
   private rainPts?: THREE.Points
   private rainMat?: THREE.ShaderMaterial
-  private city?: { mesh: THREE.Group; mat: THREE.ShaderMaterial; side: THREE.MeshBasicMaterial }
+  private city?: { mesh: THREE.Group; mat: THREE.ShaderMaterial; side: THREE.MeshBasicMaterial; w: number; d: number; hAt: (u: number, v: number) => number }
   private heights?: { d: Uint8ClampedArray; w: number; h: number }
   private dirty = true
   private visible = true
@@ -362,13 +365,15 @@ export class IndiaScene {
     this.india.add(m); this.touch()
   }
 
-  private rainLayer(parent: THREE.Object3D, drop: Float32Array, move: Float32Array) {
+  private rainLayer(parent: THREE.Object3D, drop: Float32Array, move: Float32Array, amt: Float32Array, fall: number, size = 1, pale = 0) {
     if (!this.rainMat) this.rainMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.u.uTime, uRain: { value: 0 }, uScale: { value: 1 } },
+      uniforms: { uTime: this.u.uTime, uRain: { value: 0 }, uScale: { value: 1 }, uFall: { value: FALL }, uSize: { value: 1 }, uPale: { value: 0 } },
       vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false,
     })
+    this.rainMat.uniforms.uFall.value = fall; this.rainMat.uniforms.uSize.value = size; this.rainMat.uniforms.uPale.value = pale  // one rain layer at a time, so the shared material can carry them
     const g = new THREE.BufferGeometry()
     g.setAttribute('drop', new THREE.BufferAttribute(drop, 4)); g.setAttribute('move', new THREE.BufferAttribute(move, 4))
+    g.setAttribute('amt', new THREE.BufferAttribute(amt, 1))
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(drop.length / 4 * 3), 3))
     if (this.rainPts) { this.rainPts.removeFromParent(); this.rainPts.geometry.dispose() }
     const p = new THREE.Points(g, this.rainMat); p.frustumCulled = false; p.renderOrder = 6
@@ -381,39 +386,42 @@ export class IndiaScene {
    */
   setRain(rain: ArrayLike<number> | null, u?: ArrayLike<number>, v?: ArrayLike<number>) {
     if (!rain) { if (this.rainPts) { this.rainPts.removeFromParent(); this.rainPts.geometry.dispose(); this.rainPts = undefined }; this.touch(); return }
-    const drop: number[] = [], move: number[] = []
+    const drop: number[] = [], move: number[] = [], amt: number[] = []
     let seed = 1
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
     for (let j = 0; j < GRID.h; j++) for (let i = 0; i < GRID.w; i++) {
       const k = j * GRID.w + i, mm = rain[k]
-      if (!(mm >= 1)) continue
+      if (!(mm >= MIN_MM)) continue
       const wu = u?.[k] ?? 0, wv = v?.[k] ?? 0, speed = Math.hypot(wu, wv) || 0
       const storm = Math.min(1, Math.max(0, (mm - 25) / 45)) * Math.min(1, Math.max(0, (speed - 6) / 8))
-      const n = Math.min(MAX_DROPS, Math.max(1, Math.round(mm / MM_PER_DROP)))
+      const n = Math.min(MAX_DROPS, Math.max(1, Math.round(mm / MM_PER_DROP))), a = Math.min(1, mm / 40)
       for (let q = 0; q < n; q++) {
         const lon = GRID.lon0 + i * GRID.step + (rnd() - 0.5) * GRID.step, lat = GRID.lat0 + j * GRID.step + (rnd() - 0.5) * GRID.step
         const [x, z] = toWorld(lon, lat)
         // drift per fall in world units (10° = 1): east = +x, north = -z
         drop.push(x, this.heightAt(lon, lat), z, rnd())
-        move.push(wu * 0.006, -wv * 0.006, 0.55 + 0.5 * rnd() + speed * 0.05, storm)
+        move.push(wu * 0.0025, -wv * 0.0025, 1.3 + 0.5 * rnd() + speed * 0.04, storm)
+        amt.push(a)
       }
     }
-    this.rainLayer(this.india, new Float32Array(drop), new Float32Array(move))
+    this.rainLayer(this.india, new Float32Array(drop), new Float32Array(move), new Float32Array(amt), FALL)
   }
 
   /** Rain over the Bengaluru block of the landing page: `mm` in 24 hours sets how dense and fast it falls. */
   setCityRain(mm: number) {
     if (!this.city) return
-    const n = Math.round(Math.min(1, mm / 250) * 2600), drop = new Float32Array(n * 4), move = new Float32Array(n * 4)
-    const box = new THREE.Box3().setFromObject(this.city.mesh.children[0])
+    const { w, d, hAt } = this.city
+    const n = Math.round(Math.min(1, mm / 250) * 6000), drop = new Float32Array(n * 4), move = new Float32Array(n * 4)
     let seed = 7
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
-    const storm = Math.min(1, Math.max(0, (mm - 100) / 120))
+    const storm = Math.min(1, Math.max(0, (mm - 100) / 120)), dx = 0.015 + 0.035 * storm
     for (let q = 0; q < n; q++) {
-      drop.set([box.min.x + rnd() * (box.max.x - box.min.x), 0.14, box.min.z + rnd() * (box.max.z - box.min.z), rnd()], q * 4)
-      move.set([0.05 + 0.08 * storm, 0.02, 0.9 + 0.6 * rnd() + storm, storm], q * 4)
+      // each drop lands on the block's own ground; it starts upwind by its drift, so none fall beside the block
+      const u = rnd(), v = rnd()
+      drop.set([(u - 0.5) * w - dx, hAt(u, v) + 0.004, (v - 0.5) * d, rnd()], q * 4)
+      move.set([dx, 0, 1.6 + 0.5 * rnd() + 0.6 * storm, storm], q * 4)
     }
-    this.rainLayer(this.city.mesh, drop, move)
+    this.rainLayer(this.city.mesh, drop, move, new Float32Array(n).fill(0.55 + 0.45 * Math.min(1, mm / 250)), 0.13, 0.6, 1)
   }
 
   /** Real cloud cut-outs attached to the camera; `bank` 1 = closed, 0 = parted. */
@@ -471,7 +479,7 @@ export class IndiaScene {
     group.add(new THREE.Mesh(sg, side))
     group.visible = false
     this.scene.add(group)
-    this.city = { mesh: group, mat, side }
+    this.city = { mesh: group, mat, side, w, d, hAt }
     this.touch()
   }
 
