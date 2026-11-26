@@ -108,6 +108,26 @@ The impact thresholds (`impact/params.npz`) are committed. To rebuild them from 
 `.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
 `.venv/bin/python -m impact.sanity`.
 
+## City extensions (optional)
+The dashboard's **City zoom** tab takes the twin's own rollout down to street level: rain in the Bengaluru cell
+drives a 30 m flood map with the people and buildings exposed, the cell's air temperature drives a city heat map, and
+the twin's winds carry fire smoke (PM2.5 and AQI).
+
+- **Engines.** They live in `bridge/engines/`. They are offline copies of our earlier India Climate Twin engines,
+  built in this same hackathon, with no downloaders and no credentials.
+- **Dependencies.** On the dashboard machine only, never for the server:
+  `uv pip install --python .venv/bin/python -r bridge/requirements.txt` (geopandas, rasterio, shapely, pysheds and
+  others).
+- **City data.** The static city layers are not in git: DEM, BBMP drains, lakes, OSM buildings, WorldPop Bengaluru,
+  land cover and MODIS NDVI. Point `MONSOON_CITY_DATA` at a folder that holds `raw/` and `processed/`, or put that
+  folder at `data/` next to `multiverse/` (the default):
+  ```bash
+  export MONSOON_CITY_DATA=/path/to/city_data     # contains raw/ and processed/
+  .venv/bin/streamlit run dashboard/app.py
+  ```
+- **Without the city data,** every other tab works as usual (Timeline Prime, Multiverse, Impact, Science checks);
+  only City zoom needs these layers.
+
 ## Repo layout
 | Path | What |
 |---|---|
@@ -115,7 +135,7 @@ The impact thresholds (`impact/params.npz`) are committed. To rebuild them from 
 | `monsoon/` | The core: `rollout.py` (the one entry point), `model.py`, `train.py`, `data.py` (loader, training side only), `regions.py` (masks and shocks) |
 | `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
-| `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected |
+| `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected; the vendored engines are in `bridge/engines/` |
 | `dashboard/` | Streamlit dashboard, separate from the server code |
 | `eval/` | Local grader: rule-picked windows, baselines, metrics |
 | `tools/` | Sandbox test, repo scan, population build script |
