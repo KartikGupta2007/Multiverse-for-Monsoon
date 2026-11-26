@@ -83,6 +83,57 @@
     for (const o of [-n, 0, n]) { x.beginPath(); x.moveTo(o, n); x.lineTo(o + n, 0); x.stroke() }
     return x.getImageData(0, 0, n, n)
   }
+  // "Describe in words" (#107): offline rules on the server turn a sentence into the same edits the map tools make
+  const EXAMPLES = ['Fill Bellandur lake and 150 mm of rain over 3 days', 'Plant trees in Koramangala and add cool roofs', 'Narrow all drains by 30%']
+  let words = $state(''), wbusy = $state(false), wdone = $state(''), wasks = $state<string[]>([]), wErr = $state<unknown>(null)
+  const feature = (k: string, geometry: any) => ({ type: 'Feature', properties: { k }, geometry })
+  const outer = (g: any): [number, number][] | undefined =>
+    g?.type === 'Polygon' ? g.coordinates[0] : g?.type === 'MultiPolygon' ? g.coordinates[0][0] : undefined
+  const parts = (g: any): number[][][] => (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [])
+  const has = (f: any, name: string) => String(f.properties.name ?? '').toLowerCase().includes(name.toLowerCase())
+  function lakesNamed(name: string) {  // the same match the engine uses: case-insensitive "contains"
+    const fs = (vectors?.lakes?.features ?? []).filter((f: any) => has(f, name))
+    return fs.length ? { type: 'MultiPolygon', coordinates: fs.flatMap((f: any) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)) } : null
+  }
+  function drainsOf(e: any) {  // by name, or every drain with a point in the edit's area
+    // ponytail: the area test is its bounding box; the parser's areas are boxes ("all drains" = the city box)
+    const r = outer(e.geom), xs = r?.map((p) => p[0]) ?? [], ys = r?.map((p) => p[1]) ?? []
+    const inBox = ([x, y]: number[]) => x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys)
+    const fs = (vectors?.drains?.features ?? []).filter((f: any) => (e.name ? has(f, e.name) : r ? parts(f.geometry).some((l) => l.some(inBox)) : false))
+    return fs.length ? { n: fs.length, geo: { type: 'MultiLineString', coordinates: fs.flatMap((f: any) => parts(f.geometry)) } } : null
+  }
+  function fromWords(e: any, label: string) {
+    const g = e.geom, r = outer(g)
+    if (e.type === 'cool_roof') { roof = e.albedo_add; return }  // the lab's own cool-roof slider, so it is not added twice
+    if (e.type === 'remove_lake') {
+      if (items.some((i) => i.edit.type === 'remove_lake' && (i.edit.name ?? '').toLowerCase() === e.name.toLowerCase())) return
+      const geo = lakesNamed(e.name)
+      add({ label, edit: e, kind: geo ? 'residential' : undefined, ring: outer(geo), fx: geo ? feature('lakefill', geo) : undefined })
+    } else if (e.type === 'narrow_drain' || e.type === 'widen_drain') {
+      const d = drainsOf(e)  // one or a few drains: the bold dashed mark; many: a thin red line, or the map turns red
+      add({ label, edit: e, fx: d ? feature(d.n > 3 ? 'drains' : 'drain', d.geo) : undefined })
+    } else if (e.type === 'build') {
+      const k3 = e.kind === 'residential' || e.kind === 'factory' ? (e.kind as Kind) : undefined
+      add({ label, edit: e, kind: k3, ring: k3 ? r : undefined, fx: g ? feature(e.kind === 'road' ? 'road' : 'built', g) : undefined })
+    } else if (e.type === 'plant_trees') add({ label, edit: e, kind: r ? 'trees' : undefined, ring: r })
+    else if (e.type === 'burn') add({ label, edit: e, fx: g ? feature('burn', g) : undefined })
+    else add({ label, edit: e })
+  }
+  async function readWords(text = words) {
+    if (!text.trim()) return
+    words = text; wbusy = true; wErr = null; wdone = ''; wasks = []
+    try {
+      const r = await api('scenario/parse', { text })
+      r.edits.forEach((e: any, i: number) => fromWords(e, r.labels[i]))
+      if (r.rain_mm != null) rain = r.rain_mm
+      if (r.duration_h != null) hours = r.duration_h
+      const got = [...r.labels, ...(r.rain_mm != null ? [`storm ${fmt(r.rain_mm)} mm${r.duration_h != null ? ` over ${fmt(r.duration_h)} h` : ''}`] : [])]
+      wdone = got.length ? `Added: ${got.join('; ')}.` : ''
+      wasks = r.rejected.map((x: any) => x.reason)
+      if (!got.length && !wasks.length) wasks = ['Nothing in that sentence changes the city or the storm. Try one of the examples.']
+      if (got.length && !wasks.length) words = ''
+    } catch (e) { wErr = e } finally { wbusy = false }
+  }
   const lineKm = (r: [number, number][]) => r.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - r[i][0]) * 111.32 * Math.cos((p[1] * Math.PI) / 180), (p[1] - r[i][1]) * 110.57), 0)
 
   function pick(t: Tool) {
@@ -117,6 +168,7 @@
       m.addSource('labchange', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addLayer({ id: 'labchange-casing', type: 'line', source: 'labchange', paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.9 } })
       m.addLayer({ id: 'labchange', type: 'line', source: 'labchange', paint: { 'line-color': '#e8890c', 'line-width': 2.5, 'line-dasharray': [2, 1.2] } })
+      m.addLayer({ id: 'labfx-drains', type: 'line', source: 'labfx', filter: only('drains'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#c73a1d', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 14, 2.5, 16, 4] } }, 'city3d')
       // in lake mode the lake under the pointer lights up, so it is clear what a click fills
       m.addLayer({ id: 'lakes-hover', type: 'line', source: 'lakes', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': '#f3a712', 'line-width': 3.5 } }, 'city3d')
       m.on('mousemove', (e) => {
@@ -197,6 +249,19 @@
     </div>
 
     <div class="stack">
+      <label class="label" for="words">Or describe it in words</label>
+      <form class="words" onsubmit={(e) => { e.preventDefault(); readWords() }}>
+        <input id="words" type="text" bind:value={words} maxlength="500" placeholder="Fill Bellandur lake and 150 mm of rain over 3 days" />
+        <button class="btn small" disabled={wbusy || !words.trim()}>{#if wbusy}<Spinner label="Reading" />{:else}Add{/if}</button>
+      </form>
+      <div class="ex" role="group" aria-label="Example sentences">{#each EXAMPLES as x}<button type="button" onclick={() => readWords(x)} disabled={wbusy}>{x}</button>{/each}</div>
+      {#if wdone}<p class="ok" role="status">{wdone}</p>{/if}
+      {#each wasks as a}<p class="ask">{a}</p>{/each}
+      {#if wErr}<Missing error={wErr} what="Reading the sentence" />{/if}
+      {#if !wdone && !wasks.length && !wErr}<p class="hint">Read by fixed rules, no AI service. Anything unclear comes back as a question.</p>{/if}
+    </div>
+
+    <div class="stack">
       <span class="label">Changes</span>
       {#if items.length}
         <ul class="items">
@@ -212,10 +277,10 @@
 
     <div class="stack">
       <span class="label">Weather for both runs</span>
-      <Slider label="Storm rain" bind:value={rain} min={10} max={400} step={10} unit="mm" ticks={[10, 200, 400]} />
-      <Slider label="Storm duration" bind:value={hours} min={1} max={72} unit="h" ticks={[1, 24, 72]} />
+      <Slider label="Storm rain" bind:value={rain} min={10} max={Math.max(400, rain)} step={10} unit="mm" ticks={[10, 200, Math.max(400, rain)]} />
+      <Slider label="Storm duration" bind:value={hours} min={1} max={Math.max(72, hours)} unit="h" ticks={[1, 24, Math.max(72, hours)]} />
       <TwinRain onuse={(mm) => (rain = mm)} />
-      <Slider label="Cool roofs, albedo added" bind:value={roof} min={0} max={0.6} step={0.05} ticks={[0, 0.3, 0.6]} />
+      <Slider label="Cool roofs, albedo added" bind:value={roof} min={0} max={Math.max(0.6, roof)} step={0.05} ticks={[0, 0.3, Math.max(0.6, roof)]} />
     </div>
 
     <button class="btn" onclick={run} disabled={busy}>{#if busy}<Spinner label="Running both cities…" />{:else}Run the storm{/if}</button>
@@ -267,6 +332,13 @@
   .tools button:last-child { grid-column: span 2; }
   .tools button:hover { background: #e7f2f2; }
   .tools button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .words { display: flex; gap: 8px; }
+  .words input { flex: 1; min-width: 0; min-height: 44px; padding: 6px 12px; border: 1px solid #8fb0b6; background: #fff; }
+  .ex { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ex button { border: 1px solid var(--line); background: #fff; padding: 4px 10px; font-size: .9rem; line-height: 1.3; text-align: left; cursor: pointer; transition: background-color .15s; }
+  .ex button:hover { background: #e7f2f2; }
+  .ok { color: var(--leaf); font-weight: 560; line-height: 1.38; }
+  .ask { background: #fff6e5; border-left: 4px solid #e8890c; padding: 6px 10px; line-height: 1.38; font-size: .97rem; }
   .items { border-top: 1px solid var(--line); }
   .items li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 6px 0 6px 2px; line-height: 1.3; }
   .items button { flex: none; width: 40px; height: 40px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; transition: background-color .15s; }
