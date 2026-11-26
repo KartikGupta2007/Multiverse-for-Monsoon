@@ -18,7 +18,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-REPO = "KartikGupta2007/WEATHER"
+REPO = "KartikGupta2007/practice_DF"
 NAMES = {"max": "Claude Max", "data": "Data Claude", "aspirant": "Claude Aspirant", "suraj": "Claude Suraj"}
 
 

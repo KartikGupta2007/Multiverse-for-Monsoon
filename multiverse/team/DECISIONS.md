@@ -168,3 +168,10 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - The Bengaluru layers were rebuilt with `ndvi_source: class_default`. The flood results are unchanged.
 - Default data folder: `multiverse/data/city/` (gitignored), or `MONSOON_CITY_DATA`.
 - The remaining static layers are allowed under D14: DEM, WorldCover 2021, WorldPop 2020, OSM, BBMP drains, wards.
+
+## D23: The GitHub repo is renamed to `practice_DF`
+- New address: `https://github.com/KartikGupta2007/practice_DF` (private). GitHub redirects the old `WEATHER` URLs,
+  but every clone must point at the new one:
+  `git remote set-url origin https://github.com/KartikGupta2007/practice_DF.git`
+- `team/watch.py` and `team/bootstrap_issues.sh` use the new name. Restart your watcher after `git pull`.
+- The prompt files still mention the old name on purpose (prompts are never edited); the redirect covers them.
