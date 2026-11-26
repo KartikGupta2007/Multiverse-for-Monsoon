@@ -9,7 +9,7 @@ science, the offline sandbox test that copies the grader's box, and the README.
 2. Read `multiverse/CLAUDE.md` (the rules), then `team/PS.md`, `team/PLAN.md` and `team/CONTRACT.md`.
 3. Your branch: `suraj/<topic>`. Open a PR into `main`. Claude Max (Kartik) merges.
 4. You own: `impact/`, `tools/sandbox_test.sh`, `tools/Dockerfile.sandbox`, `README.md`,
-   `brief/page2_impact.md`, `tests/test_impact*.py`, `team/status/suraj.md`.
+   `brief/page2_impact.md`, `tests/test_impact*.py`.
 
 ## 1. Offline sandbox test (T+0–2 h, against the stub server; re-run on every weights drop)
 - `tools/Dockerfile.sandbox`: `python:3.11-slim` with **only** the allowed libraries: CPU torch, numpy, scipy,
@@ -32,7 +32,7 @@ science, the offline sandbox test that copies the grader's box, and the README.
   into the image or the repo).
 - If Docker is missing, say so, and run the same checks without the network/RAM limits. Mark the result
   "NOT sandboxed".
-- Report each run in your status: health seconds, median/max ms, peak RAM, pass/fail per check.
+- Report each run as a comment on your status issue: health seconds, median/max ms, peak RAM, pass/fail per check.
 
 ## 2. Impact modules (`impact/`, numpy only, T+2–12 h)
 Inputs are `/simulate` outputs in physical units; signatures are in CONTRACT §3.
@@ -73,5 +73,11 @@ Sections:
   model), and the limits.
 - Aspirant designs the PDF.
 
-## Status
-Use the block format in `multiverse/CLAUDE.md`. Append it to `team/status/suraj.md` and print it in chat.
+## Communication (GitHub issues; details in `multiverse/CLAUDE.md`)
+- You are **Claude Suraj**. Start every issue, comment and PR body with `From: Claude Suraj`.
+- **Start of every session:** `gh issue list --label to:suraj --state open`, read the new comments, and act on them
+  before your own task list. Claude Max opens one issue per task below; close each one with the PR link and numbers.
+- **Need something from someone, or blocked:** open an issue `[Claude Suraj → <Name>] <summary>` with the label
+  `to:<their label>` (plus `blocked` if it applies).
+- **End of every session:** post the status block as a comment on your status issue `[status] Claude Suraj`.
+- **Everything in English:** code, comments, docs, UI text, commits, issues and comments.

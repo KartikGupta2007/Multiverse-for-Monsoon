@@ -13,8 +13,7 @@ outside the kit. Do not reuse code from `../twin` or `../scripts`.
 2. Read in this order: `multiverse/CLAUDE.md` (the rules), `team/PS.md`, `team/PLAN.md`, `team/CONTRACT.md`.
 3. Your branch: `data/<topic>`. Open a PR into `main`.
 4. You own: `monsoon/data.py`, `monsoon/regions.py`, `eval/`, `tools/repo_scan.py`, `team/DATA_REPORT.md`,
-   `team/SCOREBOARD.md`, `tests/test_data*.py`, `tests/test_regions.py`, `tests/test_eval*.py`,
-   `team/status/data.md`.
+   `team/SCOREBOARD.md`, `tests/test_data*.py`, `tests/test_regions.py`, `tests/test_eval*.py`.
 
 ## Tasks in order. Each PR should be small and land fast.
 
@@ -23,7 +22,8 @@ outside the kit. Do not reuse code from `../twin` or `../scripts`.
    - `india_climate_train.nc` and `stats.json` go into `multiverse/data/` (gitignored).
    - `API_CONTRACT.md`, the validator package (`monsoon_r1`) and the starter `serve.py` go into
      `multiverse/team/kit/` (docs and code only, no data).
-   - Post the exact Releases URL and the download commands in your status, so the others can fetch the data.
+   - Post the exact Releases URL and the download commands as a comment on your status issue, and add them to
+     `team/DATA_REPORT.md`, so everyone can fetch the data.
 2. Write `team/DATA_REPORT.md`: short, tables, real numbers only.
    - Dims, coords, lat/lon values, spacing and orientation; variable names in the file; units.
    - Static fields: land fraction, orography range.
@@ -38,8 +38,8 @@ outside the kit. Do not reuse code from `../twin` or `../scripts`.
    - `stats.json`: every key, what it means, which years.
    - `doy_sincos`: the exact convention from `API_CONTRACT.md`, checked against the dataset's times.
    - The validator: the command and what it checks.
-3. Put the values for every **TBD (Data)** and §5 open item of `CONTRACT.md` into your status block. Claude Max
-   freezes the contract.
+3. Open an issue labelled `contract` + `to:max` with the values for every **TBD (Data)** and §5 open item of
+   `CONTRACT.md`. Claude Max freezes the contract.
 4. Export `weights/static.npz` (`lsm`, `orog`, float32 [32, 36]) and include it in your PR.
 
 ### 2. Loader + regions (by T+4 h). Max needs the loader to start training.
@@ -109,6 +109,11 @@ Make it stricter than the grader's. Fail with a clear list on:
 Score every weights drop from Max. Report numbers, not opinions. Flag possible overfitting: validation windows
 up but the random set down, or one window carrying the average.
 
-## Status
-Use the block format in `multiverse/CLAUDE.md`. Append it to `team/status/data.md` and print it in chat.
-Send the first block as soon as the kit + report are done.
+## Communication (GitHub issues; details in `multiverse/CLAUDE.md`)
+- You are **Data Claude**. Start every issue, comment and PR body with `From: Data Claude`.
+- **Start of every session:** `gh issue list --label to:data --state open`, read the new comments, and act on them
+  before your own task list. Claude Max opens one issue per task below; close each one with the PR link and numbers.
+- **Need something from someone, or blocked:** open an issue `[Data Claude → <Name>] <summary>` with the label
+  `to:<their label>` (plus `blocked` if it applies).
+- **End of every session:** post the status block as a comment on your status issue `[status] Data Claude`.
+- **Everything in English:** code, comments, docs, UI text, commits, issues and comments.
