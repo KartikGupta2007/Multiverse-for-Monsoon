@@ -34,9 +34,19 @@ Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. E
 normalisation comes from the training years only; nothing from 2022 onward is used.
 
 ## Train
+The shipped model averages two members. To rebuild them:
 ```bash
-.venv/bin/python -m monsoon.train --out weights/members/v0cal
-.venv/bin/python -m monsoon.train --out weights/members/G --heavy-weight 2 --var-weight 0.1
+# member 1: the base model plus a per-lead rain factor
+.venv/bin/python -m monsoon.train --out weights/members/v0cal --name monsoon-cnn-v0
+MONSOON_WEIGHTS=weights/members/v0cal .venv/bin/python -m eval.rain_calibration --target monsoon.rollout:simulate
+#   then copy the reported per-lead factor list into weights/members/v0cal/model.json as "tp_factor"
+#   (fitted on the validation years only)
+
+# member 2: extra weight on heavy rain, plus anti-blur
+.venv/bin/python -m monsoon.train --out weights/members/G --name G_heavy2_var01 --heavy-weight 2 --var-weight 0.1
+
+# score the ensemble (weights/ensemble.json lists both folders) on the validation years
+.venv/bin/python -m eval.run --target monsoon.rollout:simulate --split val
 ```
 Each run writes `model.pt` (weights) and `model.json` (architecture and normalisation, training years only) into its
 `--out` folder. Training is in stages: one-step training, then rollout fine-tuning with gradients through several
@@ -45,6 +55,9 @@ steps (`--rollouts 1,4,8`), so errors do not drift. `--heavy-weight` adds rain l
 
 The shipped model is a small ensemble: `weights/ensemble.json` lists the member folders, and the server averages
 their rollouts with fixed equal weights. The trained weights are committed in `weights/`, so you can skip this step.
+Retraining reproduces the members closely, but not bit for bit: the seed is fixed (0), but GPU (CUDA), Apple MPS and
+CPU kernels differ slightly. `MONSOON_WEIGHTS=<folder>` points the model at one member folder, for scoring a single
+member.
 
 ## Run the server
 ```bash
