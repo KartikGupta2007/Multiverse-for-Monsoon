@@ -122,3 +122,15 @@ def hotspot_clusters(prob, layers, min_prob=0.5, min_area_ha=1.0):
         near = near[~near.index.duplicated()]
         gdf["nearest_asset"], gdf["nearest_asset_m"] = near["name"].values, near["dist"].values
     return gdf.sort_values(["area_ha", "max_prob"], ascending=False, ignore_index=True)[cols]
+
+
+def exposure(depth, layers, threshold_m=None, prob=None, min_prob=0.5) -> dict:
+    """People (WorldPop) and buildings (OSM) in cells flooded deeper than threshold_m (or with flood chance >= min_prob
+    when `prob` is given). Values are None when that layer is not built."""
+    from twin.flood import HOTSPOT_DEPTH_M
+    wet = (np.nan_to_num(prob) >= min_prob) if prob is not None else \
+        (np.nan_to_num(depth) > (HOTSPOT_DEPTH_M if threshold_m is None else threshold_m))
+    out = {"flooded_cells": int(wet.sum())}
+    for key, layer in [("people", getattr(layers, "population", None)), ("buildings", getattr(layers, "buildings", None))]:
+        out[key] = None if layer is None else float(np.asarray(layer, "float64")[wet].sum())
+    return out

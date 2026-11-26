@@ -13,7 +13,7 @@ import re
 import numpy as np
 import pandas as pd
 
-FORCING_VARS = {"rain", "tmax", "tmin", "rh", "wind_speed", "wind_dir", "blh", "monsoon_onset"}
+FORCING_VARS = {"rain", "tmax", "tmin", "rh", "wind_speed", "wind_dir", "blh", "monsoon_onset", "lake_fill"}
 OPS = {"set", "add", "mul", "shift_days"}
 TEMP_VARS = {"tmax", "tmin", "rh"}
 
@@ -173,7 +173,7 @@ def apply_forcing(edits, forcing: dict) -> dict:
         if op != "set" and key not in out:
             notes.append(f"{var}: base value nahi hai, {op} nahi laga")
             continue
-        lo, hi = {"rain": (0, np.inf), "rh": (0, 100), "blh": (10, np.inf)}.get(var, (-np.inf, np.inf))
+        lo, hi = {"rain": (0, np.inf), "rh": (0, 100), "blh": (10, np.inf), "lake_fill": (0, 1)}.get(var, (-np.inf, np.inf))
         val = np.clip(_op(np.asarray(out.get(key, 0.0), float), op, v), lo, hi)
         out[key] = float(val) if np.ndim(val) == 0 else val
         if season is not None and var in season and not (var == "rain" and op == "set"):  # rain set = event total
@@ -270,7 +270,7 @@ def run(edits, base: dict) -> dict:
            "flood": None, "smoke": None, "heat": None, "vegetation": None}
     baseline = not ok
 
-    if baseline or fvars & {"rain", "monsoon_onset"} or ltypes & FLOOD_LAND:
+    if baseline or fvars & {"rain", "monsoon_onset", "lake_fill"} or ltypes & FLOOD_LAND:
         if "rain_mm" in forcing and "duration_h" in forcing:
             res["flood"] = _flood(after, base, forcing)
             res["engines_run"].append("flood")
@@ -299,14 +299,16 @@ def _flood(layers, base, forcing):
 
     hydro = base.get("hydro") or flood.prepare(layers)
     rain, dur = forcing["rain_mm"], forcing["duration_h"]
-    depth = flood.run(layers, hydro, rain, dur)
+    fill = float(forcing.get("lake_fill", 0.0))
+    depth = flood.run(layers, hydro, rain, dur, lake_fill=fill)
     prob, mean = risk.ensemble(flood.run, n=base.get("ensemble_n", 30), layers=layers, hydro=hydro,
-                               rain_mm=rain, duration_h=dur)
+                               rain_mm=rain, duration_h=dur, lake_fill=fill)
     hot = risk.hotspot_clusters(prob, layers)
     return {"depth": depth, "prob": prob, "mean_depth": mean,
             "assets": risk.assets_at_risk(prob, depth, layers), "hotspots": hot,
             "flooded_ha": float(np.nansum(depth > flood.HOTSPOT_DEPTH_M)) * layers.cell_area_m2 / 1e4,
-            "rain_mm": rain, "duration_h": dur}
+            "exposure": risk.exposure(mean, layers, prob=prob),
+            "rain_mm": rain, "duration_h": dur, "lake_fill": fill}
 
 
 def _smoke(layers, base, forcing, l_edits, fires, notes):
@@ -553,6 +555,8 @@ def parse_rules(text: str) -> list[dict]:
         if w and w.group(1).strip() not in {"is area", "area", "is", "yahan", "city", "shehar"}:
             e["where"] = {"type": "ward", "name": w.group(1).strip().title()}
         edits.append(e)
+    if re.search(r"(?:jheel\w*|lakes?|talab\w*|kere)\s+(?:pehle\s+se\s+|already\s+)?(?:bhar[ie]\b|full|overflow)", t):
+        edits.append({"target": "forcing", "var": "lake_fill", "op": "set", "value": 1.0})
     if re.search(r"cool\s*roof|safed\s*chhat|white\s*roof", t):
         edits.append({"type": "cool_roof", "albedo_add": 0.3})
     # rain: "<n> mm" with optional "<n> din/days" or "<n> ghante/hours"
