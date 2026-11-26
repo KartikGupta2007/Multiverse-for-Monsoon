@@ -107,3 +107,6 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Now: v0 with its rain factor, plus run G (heavy-rain weight 2, anti-blur 0.1). Val estimate 68.2/70, against
   66.7 for v0 alone; mean skill 0.136 on the event windows and 0.137 on the random windows.
 - Runtime cost: about 55 ms per 10 steps on 4 CPU cores.
+- Update: the shipped ensemble has 3 members (v0cal, G, H_w128 from Data Claude's sweep #51). Val estimate
+  68.9/70; mean skill 0.140 on the event windows and 0.142 on the random windows. A 4th member (G with seed 1) was
+  rejected: heavy-rain CSI fell on both sets (0.119 to 0.110 and 0.112 to 0.107).

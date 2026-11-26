@@ -1,8 +1,9 @@
 {
- "name": "monsoon-cnn-ens2",
+ "name": "monsoon-cnn-ens3",
  "members": [
   "members/v0cal",
-  "members/G"
+  "members/G",
+  "members/H"
  ],
  "note": "equal-weight mean of member rollouts; members chosen on validation (team/SCOREBOARD.md); weights fixed at 1/n, not tuned"
 }
