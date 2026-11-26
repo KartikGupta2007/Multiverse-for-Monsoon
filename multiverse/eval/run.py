@@ -58,7 +58,14 @@ def _set_scores(rows: list[dict], arrs: dict) -> dict:
             "blur_points": S.anti_blur_points(ratios), "var_ratio": np.nanmean(ratios, axis=0).tolist(),
             "std_ratio": np.nanmean([x["std_ratio"] for x in ok], axis=0).tolist() if ok else None,
             "high_k_ratio": np.nanmean([x["high_k_ratio"] for x in ok], axis=0).tolist() if ok else None,
-            "rain": {str(k): v for k, v in M.rain_scores(pred[:, li, 1], true[:, li, 1]).items()}}
+            "rain": {str(k): v for k, v in M.rain_scores(pred[:, li, 1], true[:, li, 1]).items()},
+            "csi_by_lead": [_csi_lead(pred[:, i, 1], pers[:, i, 1], clim[:, i, 1], true[:, i, 1]) for i in li]}
+
+
+def _csi_lead(p, pe, cl, t) -> dict:
+    """CSI at the grader's 10 mm for one lead, pooled over the windows, and its skill vs the better reference."""
+    c = {"model": S.csi(p, t), "persist": S.csi(pe, t), "clim": S.csi(cl, t)}
+    return {**c, "skill": S.csi_skill(c["model"], c["persist"], c["clim"])}
 
 
 def evaluate(sim, split: str) -> dict:
@@ -163,6 +170,9 @@ def report(res: dict, model: str, commit: str) -> str:
                      f" | {_f(s['var_ratio'][c], 2)} | {_f(s['std_ratio'][c], 2)} | {_f(s['high_k_ratio'][c], 2)} |")
         L += ["", "| Rain > thr (d1, d4, d8 pooled) | POD | FAR | CSI |", "|---|---|---|---|"]
         L += [f"| {t} mm | {_f(v['pod'])} | {_f(v['far'])} | {_f(v['csi'])} |" for t, v in s["rain"].items()]
+        L += ["", "| Rain > 10 mm by lead | CSI model | CSI persistence | CSI climatology | CSI skill |", "|---|---|---|---|---|"]
+        L += [f"| day {d} | {_f(c['model'])} | {_f(c['persist'])} | {_f(c['clim'])} | {_f(c['skill'])} |"
+              for d, c in zip(M.LEADS, s["csi_by_lead"])]
     L += ["", "**Shocks** (grader checks; share of day-1 response energy inside the box grown by k cells; "
           "energy-weighted distance from the box in cells, day 1 → 4 → 8)", "",
           "| Window | Shock | Non-zero | Localised (≥ 0.6) | Propagates | Stable | Share k0 / k2 / k4 | Distance d1 → d4 → d8 | Max \\|Δ\\|/std | Pts |",
