@@ -1,5 +1,10 @@
 .env
-data/
+/data/*
+!/data/city/
+/data/city/*
+!/data/city/processed/
+/data/city/processed/*
+!/data/city/processed/blr_layers/
 models/
 outputs/
 runs/

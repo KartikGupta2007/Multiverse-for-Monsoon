@@ -739,7 +739,8 @@ def scenario_run(body: Scenario):
         "flood_after": raster(da, L.transform, "flood", 0, hi, hide_below=0.05),
     }
     if np.abs(diff).max() > 0.01:
-        lim = max(float(np.median(np.abs(diff[np.abs(diff) > 0.01]))), 0.05)  # a typical change reads strong, not only the lake bed
+        # a typical change reads strong, not only the lake bed
+        lim = max(float(np.median(np.abs(diff[np.abs(diff) > 0.01]))), 0.05)
         maps["flood_change"] = raster(diff, L.transform, "delta", -lim, lim, zero_clear=0.01, how="mean")
     for key, z, ramp in (("surface_temp", lst, "delta"), ("greenness", green, "ndvi")):
         if np.nanmax(np.abs(z)) > 0.005:
@@ -775,15 +776,21 @@ def changed_area(diff, transform, cell_ha, tol=0.01, s=4) -> dict:
     from rasterio import features
     from shapely.geometry import mapping, shape
     from shapely.ops import unary_union
+
     deeper, shallower = diff > tol, diff < -tol
-    out = {"deeper_ha": num(deeper.sum() * cell_ha, 0), "shallower_ha": num(shallower.sum() * cell_ha, 0),
-           "outline": None, "bbox": None}
+    out = {
+        "deeper_ha": num(deeper.sum() * cell_ha, 0),
+        "shallower_ha": num(shallower.sum() * cell_ha, 0),
+        "outline": None,
+        "bbox": None,
+    }
     m = deeper | shallower
     if not m.any():
         return out
     H, W = m.shape[0] // s * s, m.shape[1] // s * s
     mc = m[:H, :W].reshape(H // s, s, W // s, s).any((1, 3)).astype("uint8")
-    polys = [shape(g) for g, v in features.shapes(mc, mask=mc.astype(bool), transform=transform * transform.scale(s)) if v]
+    cells = features.shapes(mc, mask=mc.astype(bool), transform=transform * transform.scale(s))
+    polys = [shape(g) for g, v in cells if v]
     g = unary_union(polys).buffer(0.0006).simplify(0.0002)
     out["outline"], out["bbox"] = mapping(g), [round(v, 5) for v in g.bounds]
     return out

@@ -3,8 +3,8 @@
 Scans the files git would ship (tracked + untracked-not-ignored), as a clean clone would have them. Fails (exit 1)
 with a list on:
   1. date-like strings outside team/ and monsoon/data.py (the split years);
-  2. data files: .nc/.grib/.zarr anywhere, .csv > 100 kB, .npy/.npz > 1 MB outside weights/ and impact/params.npz,
-     multi-year daily archives (shape [> 400, ..., 32, 36]), any file > 50 MB;
+  2. data files: .nc/.grib/.zarr anywhere, .csv > 100 kB, .npy/.npz > 1 MB outside weights/, impact/params.npz and
+     the city layers, multi-year daily archives (shape [> 400, ..., 32, 36]), any file > 50 MB;
   3. runtime code (serve.py, monsoon/ and their local imports): network imports, or imports outside the allowed list;
   4. route isolation (D11): the route string outside the allowed files, the two clients importing local code, or a
      route file's import closure reaching bridge/, impact/, dashboard/, plotting, weather sources or dates;
@@ -49,11 +49,13 @@ TEXT_EXT = {
     ".sh",
     ".csv",
 }
-DATE_OK_PREFIX = ("team/",)
+# team/ docs; the web build and its baked assets: display labels for kit days picked by rule (dashboard/bake/map.py)
+# and photo credits, data not code, never read by the model (D26)
+DATE_OK_PREFIX = ("team/", "dashboard/web/public/", "dashboard/web/dist/")
 DATE_OK_FILES = {"monsoon/data.py"}
 
 DATA_EXT = {".nc", ".nc4", ".grib", ".grib2", ".zarr", ".h5", ".hdf5"}
-BIG_ARRAY_OK = ("weights/", "impact/params.npz")
+BIG_ARRAY_OK = ("weights/", "impact/params.npz", "data/city/processed/blr_layers/")  # static city layers (D26)
 MB = 1024 * 1024
 
 ALLOWED = {

@@ -1,8 +1,8 @@
 """Paths and regions for the vendored India Climate Twin engines (offline only; no credentials, no downloaders).
 
-City layers (DEM, drains, lakes, buildings, population, land cover) are static data that never go into git.
-They are read from MONSOON_CITY_DATA (a folder holding processed/blr_layers, plus raw/ only to rebuild them), or
-from data/city/ (gitignored).
+City layers (DEM, drains, lakes, buildings, population, land cover) are static, non-weather data. The processed
+Bengaluru layers ship in git (data/city/processed/blr_layers, D26) so the dashboard works offline on a clean clone;
+caches and raw/ stay gitignored. Override the folder with MONSOON_CITY_DATA.
 Rebuild: python -c "from bridge.engines.land import build_city; build_city('blr')".
 """
 

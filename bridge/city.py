@@ -5,9 +5,10 @@
 - smoke:      fires (lat, lon, hectares, fuel) carried by the twin's own 10 m winds -> PM2.5 and CPCB AQI.
 Dashboard side only. Never reachable from serve.py or any file that contains the simulate route (D11).
 The engines are vendored in bridge/engines (D12). Static city layers (DEM, drains, buildings, population) come
-from MONSOON_CITY_DATA or data/ at the repo root, never from git.
+from data/city/processed/blr_layers (shipped in git, D26) or MONSOON_CITY_DATA.
 """
 
+import threading
 from functools import lru_cache
 
 import numpy as np
@@ -47,8 +48,18 @@ def lake_fill(rain_series: np.ndarray, day: int, n_in: int = 3) -> float:
     return float(np.clip(prev.sum() / CITY["lakes_full_after_mm"], 0.0, 1.0))
 
 
-@lru_cache(maxsize=2)
+_CITY_LOCK = threading.Lock()
+
+
 def _city(city: str):
+    """(layers, hydrology) for a city, built once. One build at a time: pysheds runs numba parallel code, and two
+    threads in it at once abort the whole process (seen on a clean clone: the pre-warm thread and the first request)."""
+    with _CITY_LOCK:
+        return _city_build(city)
+
+
+@lru_cache(maxsize=2)
+def _city_build(city: str):
     from bridge.engines import flood, land
 
     L = land.load_city(city)
