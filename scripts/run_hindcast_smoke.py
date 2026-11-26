@@ -1,8 +1,9 @@
 """Smoke hindcasts: FIRMS fires + ERA5 wind/BLH -> PM2.5 at CPCB/OpenAQ stations vs observed.
 
 Writes outputs/hindcast_<event>.csv (time, observed, model, fire_increment, background) for the app's Hindcasts tab.
-model = background + fire increment; background = 10th percentile of observed PM2.5 over the event
-(the part not explained by fires: traffic, dust, industry). Judge it on correlation and peak timing.
+model = background + fire increment; background = 10th percentile of observed PM2.5 in the 30 days BEFORE the
+event (local traffic, dust, industry), so no observation from the scored period enters the model.
+Judge it on correlation and peak timing.
 
 Usage: .venv/bin/python scripts/run_hindcast_smoke.py [--event delhi_smog_2024|uk_fire_2024]
 """
@@ -102,7 +103,11 @@ def main(event: str):
         pts = station_coords(city, (lon, lat))  # model sampled at each station, averaged like the observations
         inc = pd.concat([pm.sel(lon=x, lat=y, method="nearest").to_series() for x, y in pts], axis=1).mean(axis=1)
         df = pd.DataFrame({"observed": o}).join(inc.rename("fire_increment"), how="inner")
-        df["background"] = float(df["observed"].quantile(0.10))
+        pre = o[(o.index >= t0 - pd.Timedelta(days=30)) & (o.index < t0)]  # before the event: no leakage
+        if pre.empty:
+            print(f"  {city}: no CPCB data in the 30 days before the event; skipped")
+            continue
+        df["background"] = float(pre.quantile(0.10))
         df["model"] = df["background"] + df["fire_increment"]
         df["city"] = city
         print(f"  {city}: {hindcast.series_skill(df['model'], df['observed'])}")

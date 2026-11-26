@@ -217,14 +217,19 @@ def unit_capacity(layers, hydro: Hydro) -> np.ndarray:
     return cap
 
 
-def run(layers, hydro: Hydro, rain_mm, duration_h: float) -> np.ndarray:
-    """Flood depth (m) for an event of total `rain_mm` (scalar or (H, W)) over `duration_h` hours."""
+def run(layers, hydro: Hydro, rain_mm, duration_h: float, lake_fill: float = 0.0) -> np.ndarray:
+    """Flood depth (m) for an event of total `rain_mm` (scalar or (H, W)) over `duration_h` hours.
+
+    lake_fill: share of the lakes' free storage already used before the storm (0 = empty, 1 = brim-full after a
+    wet week, as in early Sept 2022 when Bengaluru's tanks were overflowing before the 4-5 Sept storm).
+    """
     A = layers.cell_area_m2
     valid = hydro.unit >= 0
     q = runoff_mm(rain_mm, layers.cn())
     q = np.broadcast_to(q, layers.shape)
     v_in = np.bincount(hydro.unit[valid], weights=(q[valid] / 1000.0) * A, minlength=hydro.n_units)
     storage = np.bincount(hydro.unit[valid], weights=layers.lake_storage_depth()[valid] * A, minlength=hydro.n_units)
+    storage = storage * (1.0 - float(np.clip(lake_fill, 0.0, 1.0)))
     drained = unit_capacity(layers, hydro) * CAPACITY_FACTOR * duration_h * 3600.0
     include = layers.lake_id.ravel() == 0  # lakes = storage, not flood ground
     flat_u, flat_h = hydro.unit.ravel(), hydro.hand.ravel()
