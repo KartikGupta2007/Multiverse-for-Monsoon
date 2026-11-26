@@ -47,7 +47,8 @@ def _array(value, shape, name):
     return a
 
 
-@app.post("/health")
+@app.post("/health")  # the kit's client uses POST
+@app.get("/health")  # also answers a GET, for a check by hand (curl, a browser)
 async def health():
     return {"status": "ready", "model_name": rollout.MODEL_NAME}
 
