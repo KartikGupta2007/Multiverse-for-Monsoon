@@ -9,7 +9,7 @@ Release page: https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/t
 ```bash
 cd multiverse
 mkdir -p data
-for f in india_climate_train.nc stats.json SHA256SUMS.txt; do
+for f in india_climate_train.nc stats.json SHA256SUMS.txt monsoon_r1_kit-1.0.0-py3-none-any.whl; do
   curl -fL -o data/$f https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/download/v1.0.0/$f
 done
 (cd data && sha256sum -c --ignore-missing SHA256SUMS.txt)   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS.txt
@@ -17,7 +17,14 @@ done
 Or, with `gh`: `gh release download v1.0.0 --repo OfficialAbhinavSingh/yug-monsoon-kit --dir data`.
 
 The kit's docs and code are in `team/kit/`: `API_CONTRACT.md`, the `monsoon_r1` package (validator, **the grader's
-scoring code**, repo scan, dataset builder) and the starter server (`team/kit/monsoon_r1/template/serve.py`).
+scoring code**) and the starter server (`team/kit/monsoon_r1/template/serve.py`).
+
+**Two kit files are left out on purpose:** `repo_scan.py` and `build_dataset.py`. The grader's scan treats every
+`.py` file that contains `/simulate` as server code, and `repo_scan.py` contains it (in its own regex) together with
+the names of 12 weather APIs. With that file in the repo, the kit's own scan gives **0 of 8 anti-cheat points**
+(12 critical flags). To run the kit's scan, import it from the wheel in `data/` (gitignored):
+`PYTHONPATH=data/monsoon_r1_kit-1.0.0-py3-none-any.whl .venv/bin/python -c "from monsoon_r1.repo_scan import scan; print(scan('.'))"`
+(download the wheel with the same commands as below, or `gh release download`).
 
 ## 2. File layout
 | Variable | Dims | dtype | Notes |
