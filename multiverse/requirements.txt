@@ -1,5 +1,0 @@
-# Runtime (serve.py + monsoon/): only libraries the grader sandbox provides
-numpy
-torch
-fastapi
-uvicorn

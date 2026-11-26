@@ -1,40 +1,5 @@
-# core
+# Runtime (serve.py + monsoon/): only libraries the grader sandbox provides
 numpy
-scipy
-pandas
-xarray
-netCDF4
-h5netcdf
-python-dotenv
-requests
-
-# ML
 torch
-xgboost
-
-# geo
-rasterio
-geopandas
-shapely
-pyproj
-pysheds
-osmnx
-osmium
-
-# data access
-imdlib
-earthaccess
-cdsapi
-
-# app
-streamlit
-plotly
-pydeck
-folium
-streamlit-folium
-
-# LLM (text-box what-if)
-anthropic
-
-# tests
-pytest
+fastapi
+uvicorn

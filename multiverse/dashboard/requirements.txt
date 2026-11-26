@@ -1,8 +1,0 @@
-# Dashboard only (never imported by serve.py or monsoon/). Install: uv pip install --python .venv/bin/python -r dashboard/requirements.txt
-# Web dashboard backend (dashboard/server.py, port 8600) and the bake scripts (dashboard/bake/)
-fastapi
-uvicorn
-pillow
-requests
-# City pages, the boundary bake and bake/city.py: also install bridge/requirements.txt (geopandas, rasterio, pysheds, ...)
-# and the city layers (MONSOON_CITY_DATA or multiverse/data/city, D22). Without them those pages show what is missing.
