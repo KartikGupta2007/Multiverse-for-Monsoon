@@ -770,6 +770,33 @@ def scenario_run(body: Scenario):
     return {"maps": maps, "table": table, "notes": notes, "change": changed_area(diff, L.transform, ha)}
 
 
+class LabText(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/scenario/parse")
+def scenario_parse(body: LabText):
+    """Lab "Describe in words": offline rules -> edits, rain and duration (bridge.scenario_text). Anything unclear
+    comes back in "rejected" with the question to ask; nothing is guessed."""
+    from shapely.geometry import box, mapping
+
+    from bridge import scenario_text
+    from bridge.engines import land
+    from bridge.engines.config import BBOX
+
+    L, inside = city(), box(*BBOX["blr"])
+
+    def named(kind: str, name: str) -> bool:  # same match as land.apply_edits uses for a named lake or drain
+        gdf = L.lakes if kind == "lake" else L.drains
+        return bool(gdf["name"].astype(str).str.contains(name, case=False, regex=False).any())
+
+    def place(name: str):
+        geom, _ = land.resolve_place(name, L)
+        return mapping(geom) if geom is not None and geom.intersects(inside) else None  # never a far-away box
+
+    return scenario_text.to_lab(scenario_text.rules(body.text), named, place)
+
+
 def changed_area(diff, transform, cell_ha, tol=0.01, s=4) -> dict:
     """Where the mean flood depth moved by more than `tol` m: hectares deeper / shallower, plus an outline and a
     bounding box on a 4x coarser grid (~120 m), so the lab can zoom to the change and ring it on every view."""

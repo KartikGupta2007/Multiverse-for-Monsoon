@@ -5,6 +5,11 @@
 !/data/city/processed/
 /data/city/processed/*
 !/data/city/processed/blr_layers/
+!/data/city/raw/
+/data/city/raw/*
+!/data/city/raw/opencity/
+/data/city/raw/opencity/*
+!/data/city/raw/opencity/opencity_wards_blr_2022.kml
 models/
 outputs/
 runs/

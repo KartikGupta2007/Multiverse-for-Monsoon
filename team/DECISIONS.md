@@ -196,7 +196,8 @@ The public submission repo is built from `multiverse/` as its root, never from t
   is not built. IMERG self-correction is not built. The repo calls no weather API.
 - Shipped in git because a clean clone could not get them offline (plain git, no LFS):
   - the processed Bengaluru layers `data/city/processed/blr_layers/` (38 MB; DEM, land cover, drains, lakes,
-    buildings, population; no weather data). Caches and `raw/` stay gitignored;
+    buildings, population; no weather data), plus the BBMP ward map `data/city/raw/opencity/opencity_wards_blr_2022.kml`
+    (public domain) so place names resolve offline. Caches and the rest of `raw/` stay gitignored;
   - the built web dashboard `dashboard/web/dist/` (no `npm ci` needed) and its baked assets in
     `dashboard/web/public/geo` and `public/photos` (no bake needed).
 - Only Claude Max rebuilds and commits `dashboard/web/dist/`, when merging a web change. Do not commit `dist/` in
