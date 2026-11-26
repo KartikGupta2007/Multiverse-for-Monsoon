@@ -67,3 +67,11 @@ def test_loss_fn_weights_and_variance_term():
     yv = torch.zeros_like(y); yv[..., 0, :16, :] = 1.0  # truth has spatial std, prediction is flat
     flat = torch.full_like(y, 0.0); flat[..., 0, :, :] = 0.5
     assert loss_fn(flat, yv, w, n, {**base, "var_weight": 1.0}).item() > loss_fn(flat, yv, w, n, base).item()
+
+
+def test_negative_water_vapour_clips_to_zero():
+    n = _norm()
+    z = np.zeros((6, 1, 1), np.float32)
+    z[5] = -5.0  # 30 + 10 * -5 = -20 kg/m2 -> clipped
+    out = n.to_phys_t(torch.tensor(z)).numpy()
+    assert out[5, 0, 0] == 0.0 and abs(out[4, 0, 0] - 100000.0) < 1e-3

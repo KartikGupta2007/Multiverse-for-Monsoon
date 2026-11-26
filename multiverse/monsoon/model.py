@@ -16,6 +16,7 @@ from torch import nn
 
 N_CH = 6
 TP = 1  # rain channel index
+TCWV = 5  # total column water vapour (last channel)
 
 
 class Norm:
@@ -41,7 +42,8 @@ class Norm:
         s = torch.as_tensor(self.std, device=z.device)[:, None, None]
         x = z * s + m
         tp = torch.expm1(x[..., TP:TP + 1, :, :]).clamp_min(0.0)
-        return torch.cat([x[..., :TP, :, :], tp, x[..., TP + 1:, :, :]], dim=-3)
+        tcwv = x[..., TCWV:TCWV + 1, :, :].clamp_min(0.0)  # water vapour cannot be negative (issue #57)
+        return torch.cat([x[..., :TP, :, :], tp, x[..., TP + 1:TCWV, :, :], tcwv], dim=-3)
 
 
 def static_planes(lsm: np.ndarray, orog: np.ndarray) -> np.ndarray:
