@@ -372,7 +372,7 @@ def _build(L: Layers, e) -> list[str]:
     if kind == "factory":
         c = _geom(e["geom"]).centroid
         L.sources.append({"lon": c.x, "lat": c.y, "pm25_kg_h": float(e.get("pm25_kg_h", 5.0)), "start_h": 0,
-                          "duration_h": 10**6, "label": "factory"})
+                          "label": "factory"})  # no duration_h: smoke.run emits it for the whole run
         notes.append(f"Factory emission source: {e.get('pm25_kg_h', 5.0)} kg PM2.5/ghanta (smoke engine mein)")
     return notes
 

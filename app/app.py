@@ -2,12 +2,14 @@
 
 Run: .venv/bin/streamlit run app/app.py
 
-Every twin module is imported lazily inside the tab that needs it. Missing data or a missing
-module renders an empty state naming the file and the command to produce it. No fake data.
+Every twin module is imported lazily inside the tab that needs it, and only the open tab runs.
+Missing data shows a calm "being prepared" note; the sidebar "Developer details" toggle shows the
+file and command instead. No fake data.
 """
 from __future__ import annotations
 
 import json
+import re
 import sys
 from datetime import date as Date
 from pathlib import Path
@@ -27,17 +29,31 @@ st.set_page_config(page_title="India Climate Twin", page_icon=":material/satelli
 ui.inject_css()
 ss = st.session_state
 
-REGIONS = {"india": "All India", "blr": "Bengaluru", "punjab_delhi": "Punjab to Delhi", "uttarakhand": "Uttarakhand"}
+ZOOM = {"india": "All India", "punjab_delhi": "Punjab to Delhi", "uttarakhand": "Uttarakhand"}
 VAR_LABEL = {"rain": "Rainfall", "tmax": "Max temperature", "tmin": "Min temperature", "rh": "Humidity",
              "wind_speed": "Wind speed", "wind_dir": "Wind direction", "blh": "Mixing height",
              "monsoon_onset": "Monsoon onset"}
 BLR_CENTRE = (12.97, 77.59)  # (lat, lon) MG Road, used for map centring and the IMD point read-out
-CARTO_DARK = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-CARTO_ATTR = "&copy; OpenStreetMap contributors &copy; CARTO"
+LAB_DATE = "2022-09-04"  # Decision Lab base weather: the day before the Sept 2022 Bengaluru flood
+# CARTO raster tiles now need an API key; Esri's dark canvas does not (labels come as a second layer)
+ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_{}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+ESRI_ATTR = "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"
+
+
+def dark_map(location, zoom):
+    import folium
+    m = folium.Map(location=location, zoom_start=zoom, tiles=ESRI.format("Base"), attr=ESRI_ATTR, control_scale=True)
+    folium.TileLayer(ESRI.format("Reference"), attr=ESRI_ATTR, overlay=True, control=False).add_to(m)
+    return m
 BLR_POLY = {"type": "Polygon", "coordinates": [[
     [C.BBOX["blr"][0], C.BBOX["blr"][1]], [C.BBOX["blr"][2], C.BBOX["blr"][1]],
     [C.BBOX["blr"][2], C.BBOX["blr"][3]], [C.BBOX["blr"][0], C.BBOX["blr"][3]],
     [C.BBOX["blr"][0], C.BBOX["blr"][1]]]]}
+EVENT_NPZ = C.OUTPUTS / "hindcast_blr_flood_2022.npz"
+EVENT_JSON = C.OUTPUTS / "hindcast_blr_flood_2022.json"
+BBMP_SPOTS = {"flood_prone": "opencity_flood_prone_locations_blr.kml",
+              "flood_vulnerable": "opencity_flood_vulnerable_points_blr.kml",
+              "low_lying": "opencity_low_lying_areas_blr.kml"}
 
 
 def fmt(v, d: int = 1) -> str:
@@ -60,27 +76,123 @@ def chart(fig, key=None):
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, key=key)
 
 
+# ====================================================================== plain English for twin messages
+# The engines write Hinglish notes; the dashboard shows English. Unknown text passes through unchanged.
+EN = [
+    (r"^Itne chhote land badlaav.*", "Land changes this small do not change rainfall or temperature; "
+                                     "the effect shows up in flooding, heat and greenness."),
+    (r"^Ye twin ye model nahi karta: (.*)", r"This twin does not model: \1"),
+    (r"^geom samajh nahi aaya.*", "The drawn area could not be read."),
+    (r"^Operation '(.*)' nahi chalega.*", r"Operation '\1' is not supported."),
+    (r"^(\w+): value number honi chahiye", r"\1: the value must be a number."),
+    (r"^monsoon_onset sirf shift_days.*", "Monsoon onset can only be shifted by a number of days."),
+    (r"^(\S+) ko (\S+) se multiply nahi kar sakte.*", r"\1 cannot be multiplied by \2; add a value instead."),
+    (r"^(\S+) negative set nahi ho sakta \((.*)\)", r"\1 cannot be negative (\2)."),
+    (r"^rh 0–100 % ke beech.*", "Humidity must be between 0 and 100 %."),
+    (r"^blh positive.*", "Mixing height must be positive."),
+    (r"^when\.(\w+) positive hona chahiye.*", r"The duration in \1 must be positive."),
+    (r"^Edit samajh nahi aaya.*", "This change could not be understood."),
+    (r"^(\w+): '(\w+)' chahiye", r"\1: '\2' is required."),
+    (r"^(\w+): (\w+) (\S+) ke beech hona chahiye \((.*)\)", r"\1: \2 must be between \3 (got \4)."),
+    (r"^build: kind .*", "Build: choose housing, factory or road."),
+    (r"^burn: fuel .* mein se ho.*", "Burn: the fuel must be forest or rice straw."),
+    (r"^(\w+): jagah batao.*", r"\1: draw the area on the map first."),
+    (r"^(\w+): kaunsa\?.*", r"\1: which one? Give its name."),
+    (r"^Edit dict hona chahiye", "Not a valid change."),
+    (r"^(\w+) '(.*)': ye jagah nahi mili.*", r"\1 '\2': place not found. Draw it on the map instead."),
+    (r"^(\w+): 'where' .* poore area pe lagaya.*", r"\1: applied to the whole area (weather is one value here)."),
+    (r"^(\w+): wind dict .*", r"\1: wind change not applied."),
+    (r"^(\w+): base value nahi hai.*", r"\1: no base value, so the change was not applied."),
+    (r"^burn: smoke ke liye fuel batao.*", "Burn: choose a fuel so the smoke model can run."),
+    (r"^Baarish .*flood nahi chala", "No rain input, so the flood model did not run."),
+    (r"^Koi aag/factory source nahi.*", "No fire or factory in this scenario, so the smoke model did not run."),
+    (r"^Hawa .*smoke nahi chala", "No wind or mixing height, so the smoke model did not run."),
+    (r"^Jheel '(.*)' ke upar: (.*) ha bhara, storage (.*) m³.*",
+     r"Built over lake '\1': \2 ha filled, \3 m³ of storage lost. That water now spreads to nearby streets."),
+    (r"^Naale ke upar construction.*", "Building over a drain halves its width:"),
+    (r"^Hariyali hategi: (.*)", r"Green cover lost: \1"),
+    (r"^Khuli zameen: .*", "Open ground: only its own runoff and heat change."),
+    (r"^Factory emission source: (\S+) kg PM2\.5/ghanta.*", r"Factory smoke source: \1 kg PM2.5 per hour."),
+    (r"^Jheel '(.*)' hatayi \((.*) ha\): storage (.*) m³.*",
+     r"Lake '\1' filled and built over (\2 ha): \3 m³ of storage lost; the ground is now concrete."),
+    (r"^Concrete badha: (.*)", r"More concrete: \1"),
+    (r"^Cool roofs: (\S+) ha, albedo \+(\S+)", r"Cool roofs on \1 ha of buildings, reflectivity +\2"),
+    (r"^Ped lagaye: (\S+) ha, NDVI \+(\S+) \(khuli zameen (\S+) ha.*",
+     r"Trees planted over \1 ha, greenness +\2 (\3 ha of open ground becomes woodland)."),
+    (r"^Aag: (\S+) ha jala.*", r"Fire: \1 ha burned; bare ground now sheds more rain."),
+    (r"^(.*) nahi mila: (.*)", r"\1 not found: \2"),
+    (r"Naala #", "Drain #"), (r"Jheel #", "Lake #"),
+]
+ACTION_EN = {
+    "Band karo, traffic divert karo": "Close it and divert traffic",
+    "Safai + pump lagao": "Clear it and set up pumps",
+    "Pehle se shutdown plan, sandbags": "Plan a controlled shutdown, place sandbags",
+    "Access route khula rakho, backup power": "Keep the access road open, check backup power",
+    "Chhutti / shelter ready": "Close for the day or open as a shelter",
+    "Evacuation alert": "Issue an evacuation alert",
+    "Traffic advisory": "Issue a traffic advisory",
+    "Chemical storage secure karo": "Secure chemical storage",
+    "Nazar rakho, local team alert": "Watch it and alert the local team",
+}
+
+
+def en(text) -> str:
+    text = str(text)
+    for pat, rep in EN:
+        text = re.sub(pat, rep, text)
+    return text
+
+
+def condensed_notes(notes: list[str]) -> list[str]:
+    """English notes; per-drain width lines collapse into one line when there are many."""
+    big = lambda m: f"{float(m.group(0)):,.0f}" if float(m.group(0)) >= 1000 else m.group(0)  # noqa: E731
+    notes = [re.sub(r"(?<![#\d.,])(?:\d{5,}(?:\.\d+)?|\d{4}\.\d+)", big, en(n)) for n in notes]
+    drains = [n for n in notes if re.search(r": width .* capacity ", n)]
+    if len(drains) > 3:
+        notes = [n for n in notes if n not in drains] + [f"Width and flow capacity changed for {len(drains):,} drains."]
+    return notes
+
+
 # ====================================================================== data access (cached)
-@st.cache_data(show_spinner="Loading IMD state…", max_entries=64)
-def nat_state(date: str):
-    from twin.national.data import load_state
-    return load_state(date).load()
+@st.cache_data(show_spinner="Loading IMD observations…", max_entries=32)
+def nat_window(date: str):
+    """8 IMD days ending on `date`: the state for `date` and for the day before, in one read."""
+    from twin.national.data import load_cube
+    end = pd.Timestamp(date)
+    ds = load_cube().sel(time=slice(end - pd.Timedelta(days=7), end)).load()
+    if ds.sizes["time"] != 8:
+        raise ValueError(f"Need 8 days ending {end.date()}, cube has {ds.sizes['time']}.")
+    return ds
+
+
+def nat_state(date: str, prev: bool = False):
+    w = nat_window(date)
+    return w.isel(time=slice(0, 7) if prev else slice(1, 8))
 
 
 @st.cache_resource(show_spinner="Loading the forecast model…")
 def nat_model():
     from twin.national.forecast import Forecaster
+    C.need(C.MODELS / "unet.pt", "The national UNet is still training: .venv/bin/python -m twin.national.train")
     return Forecaster.load()
 
 
 @st.cache_data(show_spinner="Running the 10-member forecast…", max_entries=64)
-def nat_forecast(date: str):
-    return nat_model().forecast(nat_state(date), days=3, members=10)
+def nat_forecast(date: str, prev: bool = False):
+    """Forecast from the state ending on `date` (prev=True: ending the day before)."""
+    return nat_model().forecast(nat_state(date, prev), days=3, members=10)
 
 
 @st.cache_data(ttl=300)
 def metrics_table():
     return pd.read_csv(C.need(C.OUTPUTS / "metrics.csv", "Run: .venv/bin/python -m twin.national.evaluate"))
+
+
+@st.cache_data(max_entries=256)
+def imd_point(var: str, date: str, lat: float, lon: float):
+    from twin.national.data import load_cube
+    v = float(load_cube()[var].sel(time=date).sel(lat=lat, lon=lon, method="nearest"))
+    return v if np.isfinite(v) else None
 
 
 @st.cache_resource(show_spinner="Loading Bengaluru land layers…")
@@ -89,56 +201,93 @@ def city_layers():
     return load_city("blr")
 
 
-@st.cache_resource(show_spinner="Preparing drainage (HAND, units)…")
+@st.cache_resource(show_spinner="Preparing Bengaluru's drainage network…")
 def city_hydro():
     from twin import flood
     return flood.prepare(city_layers())
 
 
-@st.cache_data(show_spinner="Running the 30-member flood ensemble…", max_entries=12)
-def flood_ensemble(rain_mm: float, duration_h: float):
+@st.cache_data(show_spinner=False, max_entries=12)
+def flood_result(rain_mm, duration_h):
+    """(chance, mean depth). rain_mm=None -> the real 5 Sept 2022 storm (IMD rain), precomputed."""
+    if rain_mm is None:
+        d = np.load(C.need(EVENT_NPZ, "Run: .venv/bin/python scripts/run_hindcast_flood.py"))
+        return d["prob"], d["mean_depth"]
     from twin import flood, risk
     return risk.ensemble(flood.run, n=30, layers=city_layers(), hydro=city_hydro(),
                          rain_mm=float(rain_mm), duration_h=float(duration_h))
 
 
-@st.cache_data(max_entries=12)
-def flood_hotspots(rain_mm: float, duration_h: float):
+@st.cache_data(show_spinner="Finding flood hotspots…", max_entries=12)
+def flood_hotspots(rain_mm, duration_h):
     from twin import risk
-    return risk.hotspot_clusters(flood_ensemble(rain_mm, duration_h)[0], city_layers())
+    return risk.hotspot_clusters(flood_result(rain_mm, duration_h)[0], city_layers())
 
 
-@st.cache_data(max_entries=12)
-def flood_assets(rain_mm: float, duration_h: float):
+@st.cache_data(show_spinner="Checking hospitals, schools, underpasses and substations…", max_entries=12)
+def flood_assets(rain_mm, duration_h):
     from twin import risk
-    prob, depth = flood_ensemble(rain_mm, duration_h)
+    prob, depth = flood_result(rain_mm, duration_h)
     return risk.assets_at_risk(prob, depth, city_layers())
 
 
-@st.cache_data(show_spinner="Releasing smoke particles…", max_entries=8)
+@st.cache_data(ttl=3600)
+def event_summary():
+    return json.loads(C.need(EVENT_JSON, "Run: .venv/bin/python scripts/run_hindcast_flood.py").read_text())
+
+
+@st.cache_data(show_spinner="Running the smoke model…", max_entries=8)
 def smoke_run(sources_json: str, speed: float, dir_deg: float, blh: float, region: str, hours: int):
     from twin import smoke
     return smoke.run(json.loads(sources_json), {"speed": speed, "dir_deg": dir_deg}, float(blh),
                      C.BBOX[region], hours=hours)
 
 
-@st.cache_data(ttl=300)
-def firms_points(region: str, date: str):
+@st.cache_resource(show_spinner="Loading NASA FIRMS fire detections…")
+def firms_all():
+    """All FIRMS VIIRS rows under data/raw/firms, once. Folders overlap, so duplicates are dropped."""
     files = sorted(C.need(C.RAW / "firms", "Download VIIRS fire points from NASA FIRMS (DATA_SOURCES.md).").rglob("*.csv"))
     if not files:
         raise FileNotFoundError(f"Missing {C.RAW / 'firms'}/*.csv. Put the FIRMS VIIRS CSV exports there (DATA_SOURCES.md).")
-    df = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    cols = ["latitude", "longitude", "acq_date", "acq_time", "frp", "confidence"]
+    df = pd.concat([pd.read_csv(f, usecols=cols) for f in files], ignore_index=True)
+    df = df.drop_duplicates(["latitude", "longitude", "acq_date", "acq_time"])
+    df["day"] = pd.to_datetime(df["acq_date"])
+    return df
+
+
+def firms_points(region: str, date: str):
+    df = firms_all()
     lo, la, hi, ha = C.BBOX[region]
     d = pd.Timestamp(date)
-    when = pd.to_datetime(df["acq_date"])
     return df[df["longitude"].between(lo, hi) & df["latitude"].between(la, ha)
-              & when.between(d - pd.Timedelta(days=1), d)].reset_index(drop=True)
+              & df["day"].between(d - pd.Timedelta(days=1), d)].reset_index(drop=True)
+
+
+@st.cache_data(max_entries=64)
+def era5_day(region: str, date: str):
+    """ERA5 over the region on `date`: (daily mean wind speed m/s, wind-from deg, afternoon mixing height m,
+    humidity % at 09 UTC). Afternoon = 06–10 UTC (11:30–15:30 IST), when the mixing layer is deepest."""
+    from twin import met
+    files = sorted((C.RAW / "era5").glob(f"openmeteo_era5_{region.replace('_', '-')}_*.nc"))
+    ds = met.load_era5(C.need(files[0] if files else C.RAW / "era5" / f"openmeteo_era5_{region}_*.nc",
+                              "Run scripts/download_era5_openmeteo.py"))
+    lo, la, hi, ha = C.BBOX[region]
+    d = ds.sel(lat=slice(la, ha), lon=slice(lo, hi), time=slice(date, f"{date}T23:00"))
+    if not d.sizes["time"]:
+        raise FileNotFoundError(f"No ERA5 hours for {region} on {date}")
+    u, v = float(d["u10"].mean()), float(d["v10"].mean())
+    speed = float(np.hypot(d["u10"], d["v10"]).mean())
+    wfrom = float(np.degrees(np.arctan2(-u, -v)) % 360)
+    rh = float(d["rh"].sel(time=f"{date}T09:00").mean()) if "rh" in d else None
+    day_blh = float(d["blh"].sel(time=slice(f"{date}T06:00", f"{date}T10:00")).mean())
+    # some ERA5 extracts carry no mixing height (all NaN): None -> the slider keeps its default
+    return speed, wfrom, day_blh if np.isfinite(day_blh) else None, rh
 
 
 @st.cache_data(ttl=300)
 def aq_stations():
     """Station locations from data/raw/aq/**.csv (any file with lat/lon columns)."""
-    # shortcut: locations only; plot station PM2.5 values once the CPCB/OpenAQ file format is fixed
     rows = []
     for f in sorted(C.need(C.RAW / "aq", "Download CPCB/OpenAQ PM2.5 (DATA_SOURCES.md).").rglob("*.csv")):
         d = pd.read_csv(f, nrows=500)
@@ -161,6 +310,8 @@ def raster_map(z, layers, scale, unit, title="", zmin=None, zmax=None, zmid=None
                hide_below=None):
     """City raster -> offline plotly map (coarsened for display)."""
     z = np.asarray(z, dtype=float)
+    if zmid == 0:  # change maps: unchanged cells stay transparent instead of a white sheet
+        z = np.where(np.abs(z) < 1e-6, np.nan, z)
     if hide_below is not None:
         z = np.where(z < hide_below, np.nan, z)
     zc, s = ui.coarsen(z, 600, how)
@@ -172,6 +323,11 @@ def da_map(da, scale, unit, title="", **kw):
     return ui.map_fig(da.values, da["lon"].values, da["lat"].values, scale, unit, title, **kw)
 
 
+TYPE_LABEL = {"add_impervious": "More concrete", "build": "Build", "remove_lake": "Fill lake",
+              "narrow_drain": "Narrow drains", "widen_drain": "Widen drains", "plant_trees": "Plant trees",
+              "burn": "Burn", "cool_roof": "Cool roofs", "scale_fires": "Scale fires"}
+
+
 def describe(e: dict) -> str:
     if not isinstance(e, dict):
         return str(e)
@@ -181,18 +337,32 @@ def describe(e: dict) -> str:
         span = f" for {when['days']:g} d" if when.get("days") else f" for {when['hours']:g} h" if when.get("hours") else ""
         where = f" in {e['where']['name']}" if (e.get("where") or {}).get("name") else ""
         val = e.get("value")
-        return f"{VAR_LABEL.get(e.get('var'), e.get('var'))} {sym} {val:g}{span}{where}" if isinstance(val, (int, float)) \
-            else f"{VAR_LABEL.get(e.get('var'), e.get('var'))} {sym} {val}"
+        u = {"tmax": " °C", "tmin": " °C", "rain": "" if e.get("op") == "mul" else " mm", "blh": " m",
+             "wind_speed": " m/s", "rh": " %", "wind_dir": "°", "monsoon_onset": " days"}.get(e.get("var"), "")
+        return (f"{VAR_LABEL.get(e.get('var'), e.get('var'))} {sym}{val:g}{u}{span}{where}"
+                if isinstance(val, (int, float)) else f"{VAR_LABEL.get(e.get('var'), e.get('var'))} {sym} {val}")
     if e.get("target") == "unsupported":
-        return f"Unsupported: {e.get('what', '?')}"
-    parts = [str(e.get("type", "?")).replace("_", " ").capitalize()]
-    for k, lab in (("kind", ""), ("name", ""), ("id", "#"), ("pct", "%"), ("ndvi_add", "NDVI +"),
-                   ("albedo_add", "albedo +"), ("pm25_kg_h", "kg/h PM2.5 "), ("area_ha", "ha "), ("fuel", ""),
+        return f"Not modelled: {e.get('what', '?')}"
+    t = str(e.get("type", "?"))
+    parts = [TYPE_LABEL.get(t, t.replace("_", " ").capitalize())]
+    if t == "remove_lake" and e.get("id") is not None and not e.get("name"):
+        lakes = quiet(city_layers)
+        hit = lakes.lakes.loc[lakes.lakes["id"] == e["id"], "name"] if lakes is not None else []
+        if len(hit) and hit.iloc[0]:
+            return f"Fill {hit.iloc[0]}"
+    for k, lab in (("kind", ""), ("name", ""), ("id", "#"), ("pct", "%"), ("ndvi_add", "greenness +"),
+                   ("albedo_add", "reflectivity +"), ("pm25_kg_h", "kg/h PM2.5"), ("area_ha", "ha "), ("fuel", ""),
                    ("factor", "×")):
         if e.get(k) is not None:
             v = e[k]
-            parts.append(f"{v:g}%" if lab == "%" else f"{lab}{v:g}" if isinstance(v, (int, float)) and lab else str(v))
-    if e.get("geom") is not None:
+            if k == "kind":
+                v = {"residential": "housing"}.get(v, v)
+            if k == "pm25_kg_h":
+                parts.append(f"{v:g} {lab}")
+                continue
+            parts.append(f"{v:g}%" if lab == "%" else f"{lab}{v:g}" if isinstance(v, (int, float)) and lab
+                         else str(v).replace("_", " "))
+    if e.get("geom") is not None and e.get("geom") != BLR_POLY:
         parts.append("on drawn area")
     if (e.get("where") or {}).get("name"):
         parts.append(f"in {e['where']['name']}")
@@ -203,12 +373,16 @@ def edit_kind(e: dict) -> str:
     return "forcing" if e.get("target") == "forcing" else "other" if e.get("target") == "unsupported" else "land"
 
 
+def show_rejected(items):
+    ui.rejected([(e, en(r)) for e, r in items], describe)
+
+
 # ====================================================================== header + sidebar
 def status_lights():
     def has(p):
         return Path(p).exists()
     key = quiet(C.env, "ANTHROPIC_API_KEY") is not None
-    lights = [
+    return [
         ("Weather state", "IMD cube", has(C.PROCESSED / "imd_national.nc")),
         ("Forecast model", "UNet weights", has(C.MODELS / "unet.pt")),
         ("Skill scores", "metrics.csv", has(C.OUTPUTS / "metrics.csv")),
@@ -216,129 +390,184 @@ def status_lights():
         ("Fire points", "NASA FIRMS", has(C.RAW / "firms")),
         ("Text what-if", "API key set" if key else "no API key", key),
     ]
-    return lights
 
 
-def sidebar() -> dict:
+ABOUT = """<ul class="ict-limits">
+<li><b>Screening models, not full physics.</b> Flood: runoff by land cover and soil, drain capacity, height above
+the nearest drain (no 2-D hydraulics). Smoke: particles in one wind, well-mixed air layer (no chemistry). Heat:
+surface temperature from land cover. Forecast: a UNet trained on IMD data, 10 runs.</li>
+<li>Flood chance = share of 30 runs with rain ±20 % and duration ±25 %. Smoke = PM2.5 added by fires only.</li>
+<li><b>Calibration:</b> 5 Sept 2022 Bengaluru storm, real IMD rain: {calib}</li>
+<li><b>Data:</b> IMD rain and temperature · ISRO/NRSC Bhuvan-era land layers · NASA IMERG, FIRMS · ERA5 ·
+CPCB / OpenAQ · BBMP / OpenCity · Copernicus DEM, ESA WorldCover · OpenStreetMap. Nothing synthetic.</li>
+</ul>"""
+
+
+def sidebar():
     with st.sidebar:
-        st.markdown("### Twin controls")
-        d = st.date_input("Date", value=Date(2022, 9, 4), min_value=Date(1990, 1, 8), max_value=Date(2024, 12, 31),
-                          help="State date. The forecast starts the day after.")
-        lead = st.select_slider("Forecast lead", options=[1, 2, 3], value=1, format_func=lambda x: f"Day +{x}")
-        region = st.selectbox("Region", list(REGIONS), format_func=REGIONS.get, index=0)
-        st.caption("Screening models on real inputs. Panels without data say what to download.")
-    return {"date": d.isoformat(), "lead": lead, "region": region}
+        st.markdown("### India Climate Twin")
+        st.caption("Real observations, fast screening models, decisions you can test.")
+        with st.expander("About & limits", expanded=False):
+            ev = quiet(event_summary)
+            calib = (f"{100 * ev['all']['pod']:.0f} % of {ev['all']['n']} BBMP flood spots caught, against "
+                     f"{100 * ev['chance_level']:.0f} % by chance." if ev else
+                     "about a third of BBMP flood spots caught, about twice the chance rate.")
+            ui.md(ABOUT.format(calib=calib))
+        dev = st.toggle("Developer details", value=False, key="dev",
+                        help="Show data files, model names and error details.")
+    ui.DEV = dev
+    return dev
 
 
 # ====================================================================== 1. National Twin
-def tab_national(ctx):
-    var = st.segmented_control("Variable", ["rain", "tmax", "tmin"], default="rain", format_func=VAR_LABEL.get,
-                               key="nat_var") or "rain"
+def tab_national():
+    ui.intro("Observed IMD weather on any day since 1990, a 3-day AI forecast with its uncertainty, and how new "
+             "observations correct that forecast.")
+    c1, c2, c3, c4 = st.columns([1, 1, 1, 1.6])
+    d = c1.date_input("Date", value=Date(2022, 9, 4), min_value=Date(1990, 1, 9), max_value=Date(2024, 12, 31),
+                      key="nat_date", help="Observed day. The forecast starts the day after.")
+    lead = c2.selectbox("Forecast day", [1, 2, 3], format_func=lambda x: f"Day +{x}", key="nat_lead")
+    zoom = c3.selectbox("Zoom", list(ZOOM), format_func=ZOOM.get, key="nat_zoom")
+    with c4:
+        var = st.segmented_control("Variable", ["rain", "tmax", "tmin"], default="rain", key="nat_var",
+                                   format_func={"rain": "Rainfall", "tmax": "Max temp", "tmin": "Min temp"}.get) or "rain"
+    date = d.isoformat()
     unit, scale = ui.UNITS[var], ui.SCALES[var]
-    bbox = None if ctx["region"] == "india" else C.BBOX[ctx["region"]]
-    lead = ctx["lead"]
+    bbox = C.BBOX[zoom]
 
+    state = ui.guard("IMD national state", nat_state, date)
+    if state is None:
+        return
+    model_ready = (C.MODELS / "unet.pt").exists()
+    fc = ui.guard("UNet forecast", nat_forecast, date, calm="") if model_ready else None
+    obs = state[var].isel(time=-1)
+    # one colour range for observed and forecast so the two maps compare by eye
+    rng = dict(zmin=0.0 if var == "rain" else float(np.nanpercentile(obs, 1)),
+               zmax=float(np.nanpercentile(obs, 99.5 if var == "rain" else 99)))
     left, right = st.columns(2)
     with left:
-        ui.section("Observed state", f"IMD gridded {VAR_LABEL[var].lower()} on {ctx['date']}, 0.25°")
-        state = ui.guard("IMD national state", nat_state, ctx["date"])
-        if state is not None:
-            chart(da_map(state[var].isel(time=-1), scale, unit, bbox=bbox, height=520), "nat_state")
+        ui.section("Observed", f"IMD gridded {VAR_LABEL[var].lower()}, {d:%d %b %Y}, 0.25° grid")
+        chart(da_map(obs, scale, unit, bbox=bbox, height=500, **rng), "nat_state")
     with right:
-        ui.section(f"Forecast for day +{lead}", "Mean of 10 members (UNet with Monte Carlo dropout)")
-        fc = ui.guard("UNet forecast", nat_forecast, ctx["date"]) if state is not None else None
-        if state is None:
-            ui.empty_state("UNet forecast", "The forecast starts from the observed state on the left.")
-        if fc is not None:
-            f = lead_slice(fc[var], lead)
-            valid = pd.Timestamp(lead_slice(fc["time"], lead).values).date() if "time" in fc.coords else ""
-            chart(da_map(f.mean("member"), scale, unit, f"Valid {valid}", bbox=bbox, height=520), "nat_fc")
+        if fc is None:
+            ui.section(f"Forecast, day +{lead}", "AI forecast, average of 10 runs")
+            ui.pending("The forecast model is still training. This view is being prepared.")
+            return
+        f = lead_slice(fc[var], lead)
+        valid = pd.Timestamp(lead_slice(fc["time"], lead).values) if "time" in fc.coords else None
+        ui.section(f"Forecast for {valid:%d %b %Y}" if valid is not None else f"Forecast, day +{lead}",
+                   "AI forecast (UNet), average of 10 runs")
+        chart(da_map(f.mean("member"), scale, unit, bbox=bbox, height=500, **rng), "nat_fc")
 
-    if fc is not None:
-        ui.section("Ensemble spread", "Standard deviation across members. Bright = the model is unsure here.")
-        c1, c2 = st.columns([3, 2])
-        with c1:
-            chart(da_map(lead_slice(fc[var], lead).std("member"), ui.SPREAD, unit, bbox=bbox, height=440), "nat_spread")
-        with c2:
-            sp = lead_slice(fc[var], lead).std("member")
-            ui.kpi("Median spread over land", fmt(float(sp.median())), unit, "Day +%d" % lead, "saffron")
-            st.write("")
-            ui.kpi("Widest spread", fmt(float(sp.max())), unit, "Where to trust the forecast least", "saffron")
+    sp = f.std("member")
+    ui.section("How sure is the forecast?", "Spread between the 10 runs. Bright areas = the model is less sure.")
+    c1, c2 = st.columns([3, 1.2])
+    with c1:
+        chart(da_map(sp, ui.SPREAD, unit, bbox=bbox, height=420), "nat_spread")
+    with c2:
+        ui.kpi("Typical spread", fmt(float(sp.median())), unit, f"Median over land, day +{lead}", "saffron")
+        st.write("")
+        ui.kpi("Largest spread", fmt(float(sp.max())), unit, "Where to trust the forecast least", "saffron")
 
-    ui.section("Forecast skill", "Test years %d–%d, all land cells. Skill = 1 − MAE(model) / MAE(reference)." % C.TEST_YEARS)
-    m = ui.guard("Skill table", metrics_table)
+    m = ui.guard("Skill table", metrics_table, calm="")
     if m is not None:
+        ui.section("Forecast skill", "Test years %d–%d, all land cells. Skill = how much smaller the model's error is "
+                                     "than a simple reference forecast." % C.TEST_YEARS)
         mv = m[m["var"] == var]
         row = mv[(mv["model"] == "unet") & (mv["lead"] == lead)]
         ref = mv[mv["lead"] == lead].set_index("model")["mae"]
         if len(row):
             r = row.iloc[0]
             ui.kpi_row([
-                dict(label=f"UNet error, day +{lead}", value=fmt(r["mae"], 2), unit=unit, sub="Mean absolute error"),
-                dict(label="Skill vs persistence", value=fmt(100 * r["skill_vs_persistence"], 0), unit="%",
-                     sub=f"Persistence MAE {fmt(ref.get('persistence'), 2)} {unit}", tone="saffron"),
-                dict(label="Skill vs climatology", value=fmt(100 * r["skill_vs_climatology"], 0), unit="%",
-                     sub=f"Climatology MAE {fmt(ref.get('climatology'), 2)} {unit}", tone="saffron"),
-                dict(label="RMSE", value=fmt(r["rmse"], 2), unit=unit, sub="Penalises big misses"),
+                dict(label=f"Model error, day +{lead}", value=fmt(r["mae"], 2), unit=unit, sub="Mean absolute error"),
+                dict(label="Better than 'same as today'", value=fmt(100 * r["skill_vs_persistence"], 0), unit="%",
+                     sub=f"That forecast's error: {fmt(ref.get('persistence'), 2)} {unit}", tone="saffron"),
+                dict(label="Better than the seasonal average", value=fmt(100 * r["skill_vs_climatology"], 0), unit="%",
+                     sub=f"That forecast's error: {fmt(ref.get('climatology'), 2)} {unit}", tone="saffron"),
             ])
         import plotly.express as px
-        fig = px.bar(mv, x="lead", y="mae", color="model", barmode="group",
-                     color_discrete_map={"unet": ui.CYAN, "persistence": "#5B6B88", "climatology": ui.SAFFRON},
-                     labels={"lead": "Lead (days)", "mae": f"MAE ({unit})", "model": ""})
-        chart(ui.style(fig, 300), "nat_skill")
+        names = {"unet": "AI model", "persistence": "Same as today", "climatology": "Seasonal average"}
+        fig = px.bar(mv.assign(model=mv["model"].map(names).fillna(mv["model"])), x="lead", y="mae", color="model",
+                     barmode="group", color_discrete_map={"AI model": ui.CYAN, "Same as today": "#5B6B88",
+                                                          "Seasonal average": ui.SAFFRON},
+                     labels={"lead": "Forecast day", "mae": f"Mean error ({unit})", "model": ""})
+        chart(ui.style(fig, 280), "nat_skill")
 
-    ui.section("Assimilation: correcting the forecast with new observations",
-               "Optimal interpolation. Observed cells on a 1° lattice are fed in; error is scored only on cells "
-               "the analysis never saw, so the gain is honest. In operations the observations are satellite and gauge data.")
-    if state is None:
-        ui.empty_state("Assimilation", "Needs the IMD state for the chosen date and the day before.")
-        return
+    sat = var == "rain" and 2019 <= d.year <= 2024 and quiet(imerg_rain, date) is not None
+    if sat:
+        ui.section("Satellite rain (NASA IMERG) corrects the forecast",
+                   "The forecast issued the day before is blended with NASA's IMERG satellite rain for the same day. "
+                   "Both are then scored against IMD rain gauges, which the satellite never saw.")
+    else:
+        ui.section("Correcting the forecast with new observations",
+                   "The forecast issued the day before is blended with observations from one cell per 1° square "
+                   "(like gauges or satellite passes). Error is scored only on cells the correction never saw.")
     # rough: demo defaults for background/obs error std-devs; tune from metrics.csv MAE
     defaults = {"rain": (10.0, 5.0), "tmax": (2.0, 1.0), "tmin": (2.0, 1.0)}[var]
-    with st.expander("Assimilation settings"):
+    with st.expander("Correction settings"):
         a1, a2, a3 = st.columns(3)
-        sb = a1.slider("Background error σb", 0.5, 30.0, defaults[0], 0.5, key=f"sb_{var}")
-        so = a2.slider("Observation error σo", 0.5, 30.0, defaults[1], 0.5, key=f"so_{var}")
-        L = a3.slider("Correlation length (cells)", 1.0, 8.0, 3.0, 0.5, key="L_cells")
-    out = ui.guard("Assimilation", assimilation_demo, ctx["date"], var, sb, so, L)
+        sb = a1.slider(f"Forecast error ({unit})", 0.5, 30.0, defaults[0], 0.5, key=f"sb_{var}")
+        so = a2.slider(f"Observation error ({unit})", 0.5, 30.0, defaults[1], 0.5, key=f"so_{var}")
+        L = a3.slider("Spread of each observation (grid cells)", 1.0, 8.0, 3.0, 0.5, key="L_cells")
+    out = ui.guard("Assimilation", assimilation_demo, date, var, sb, so, L, sat)
     if out is None:
         return
     xb, xa, truth, mae_b, mae_a, n_obs = out
     ui.kpi_row([
-        dict(label="Error before", value=fmt(mae_b, 2), unit=unit, sub="Day +1 forecast vs observed"),
-        dict(label="Error after", value=fmt(mae_a, 2), unit=unit, sub="Analysis vs observed", tone="cyan"),
+        dict(label="Error before", value=fmt(mae_b, 2), unit=unit, sub="AI forecast vs IMD observed"),
+        dict(label="Error after", value=fmt(mae_a, 2), unit=unit,
+             sub=f"{'With satellite rain' if sat else 'Corrected'} vs IMD observed", tone="cyan"),
         dict(label="Improvement", value=fmt(100 * (1 - mae_a / mae_b), 0) if mae_b else "–", unit="%",
-             sub="On withheld cells only", tone="saffron"),
-        dict(label="Observations used", value=f"{n_obs:,}", sub="Cells on a 1° lattice"),
+             sub=f"Using {n_obs:,} {'satellite' if sat else 'observed'} cells", tone="saffron"),
     ])
     emax = float(np.nanpercentile(np.abs(xb - truth), 98)) or 1.0
+    inc = xa - xb
+    inc = inc.where(np.abs(inc) >= 0.02 * float(np.nanmax(np.abs(inc)) or 1))  # hide untouched cells
+    st.write("")
     c1, c2, c3 = st.columns(3)
     with c1:
         chart(da_map(abs(xb - truth), ui.SPREAD, unit, "Error before", zmin=0, zmax=emax, bbox=bbox, height=380), "as_b")
     with c2:
         chart(da_map(abs(xa - truth), ui.SPREAD, unit, "Error after", zmin=0, zmax=emax, bbox=bbox, height=380), "as_a")
     with c3:
-        chart(da_map(xa - xb, ui.DELTA, unit, "Correction applied", zmid=0, bbox=bbox, height=380), "as_inc")
+        chart(da_map(inc, ui.DELTA, unit, "Correction applied (red = raised)", zmid=0, bbox=bbox, height=380), "as_inc")
 
 
-@st.cache_data(show_spinner="Assimilating…", max_entries=32)
-def assimilation_demo(date: str, var: str, sigma_b: float, sigma_o: float, L_cells: float):
+@st.cache_data(show_spinner="Loading NASA IMERG satellite rain…", max_entries=32)
+def imerg_rain(date: str):
+    from twin.national.data import load_imerg
+    return load_imerg(date)
+
+
+@st.cache_data(show_spinner="Blending observations into the forecast…", max_entries=32)
+def assimilation_demo(date: str, var: str, sigma_b: float, sigma_o: float, L_cells: float, satellite: bool = False):
+    """Background = day +1 forecast issued the day before; truth = IMD on `date`.
+
+    satellite=True: observations = IMERG rain everywhere (independent of IMD), scored on every land cell.
+    Otherwise: IMD itself on a 1° lattice, scored only on the cells left out.
+    """
     from twin.national.assimilate import oi_gridded
-    prev = (pd.Timestamp(date) - pd.Timedelta(days=1)).date().isoformat()
-    xb = lead_slice(nat_forecast(prev)[var], 1).mean("member").drop_vars(["lead", "time"], errors="ignore")
+    xb = lead_slice(nat_forecast(date, prev=True)[var], 1).mean("member").drop_vars(["lead", "time"], errors="ignore")
     truth = nat_state(date)[var].isel(time=-1).drop_vars("time", errors="ignore")
-    lattice = np.zeros(truth.shape, bool)
-    lattice[::4, ::4] = True  # 0.25° grid -> every 4th cell = 1° lattice
-    y = truth.where(lattice)
+    if satellite:
+        y = imerg_rain(date).drop_vars("time", errors="ignore")
+        y = y.assign_coords(lat=truth["lat"], lon=truth["lon"])  # same 0.25° grid; avoid float-label mismatch
+        used = np.isfinite(y.values)
+        held = np.isfinite(truth.values) & np.isfinite(xb.values)
+    else:
+        lattice = np.zeros(truth.shape, bool)
+        lattice[::4, ::4] = True  # 0.25° grid -> every 4th cell = 1° lattice
+        y = truth.where(lattice)
+        used = lattice & np.isfinite(truth.values)
+        held = ~lattice & np.isfinite(truth.values) & np.isfinite(xb.values)
     xa = oi_gridded(xb, y, sigma_b, sigma_o, L_cells)
-    held = ~lattice & np.isfinite(truth.values) & np.isfinite(xb.values)
     mae_b = float(np.abs(xb.values - truth.values)[held].mean())
     mae_a = float(np.abs(xa.values - truth.values)[held].mean())
-    return xb, xa, truth, mae_b, mae_a, int((lattice & np.isfinite(truth.values)).sum())
+    return xb, xa, truth, mae_b, mae_a, int(used.sum())
 
 
 # ====================================================================== 2. City Flood Twin
-def flood_deck(z, layers, scale, vmax, min_visible, hotspots=None):
+def flood_deck(z, layers, scale, vmax, min_visible, hotspots=None, spots=None, height=560):
     import pydeck as pdk
     zc, s = ui.coarsen(z, 1200)
     west, north = layers.transform.c, layers.transform.f
@@ -347,97 +576,144 @@ def flood_deck(z, layers, scale, vmax, min_visible, hotspots=None):
     # pdk.types.String: otherwise pydeck parses the "data:..." URL as a JS expression and the map errors
     deck_layers = [pdk.Layer("BitmapLayer", image=pdk.types.String(ui.png_data_url(zc, scale, 0, vmax, min_visible)),
                              bounds=[west, south, east, north])]
+    tip = None
     if hotspots is not None and len(hotspots):
-        h = pd.DataFrame(hotspots.drop(columns="geometry"))
+        h = pd.DataFrame(hotspots.drop(columns="geometry")).head(80)  # biggest first; small ones clutter the map
         h["r"] = np.sqrt(h["area_ha"].astype(float) * 1e4 / np.pi).clip(lower=60)
         h["label"] = h["nearest_asset"].fillna("unnamed area").astype(str)
+        h["area_txt"] = h["area_ha"].map(lambda a: f"{a:,.0f}")
+        h["chance_txt"] = h["max_prob"].map(lambda p: f"{p:.0%}")
         deck_layers.append(pdk.Layer("ScatterplotLayer", data=h, get_position=["lon", "lat"], get_radius="r",
                                      stroked=True, filled=False, get_line_color=[246, 166, 35, 230],
                                      line_width_min_pixels=2, pickable=True))
-    return pdk.Deck(layers=deck_layers, map_provider="carto", map_style="dark",
-                    initial_view_state=pdk.ViewState(latitude=BLR_CENTRE[0], longitude=BLR_CENTRE[1], zoom=10.2),
-                    tooltip={"text": "Hotspot near {label}\n{area_ha} ha, peak chance {max_prob}"})
+        tip = {"text": "Hotspot near {label}\n{area_txt} ha, peak chance {chance_txt}"}
+    if spots is not None and len(spots):
+        deck_layers.append(pdk.Layer("ScatterplotLayer", data=spots, get_position=["lon", "lat"], get_radius=90,
+                                     radius_min_pixels=3, get_fill_color="c", pickable=True))
+        tip = {"text": "{label}"}
+    return pdk.Deck(layers=deck_layers, map_provider="carto", map_style="dark", tooltip=tip,
+                    initial_view_state=pdk.ViewState(latitude=BLR_CENTRE[0], longitude=BLR_CENTRE[1], zoom=10.2))
 
 
-def tab_city_flood(ctx):
-    c1, c2, c3 = st.columns([2, 2, 1.4])
-    rain = c1.slider("Storm rain (mm)", 10, 400, 150, 10, key="flood_rain")
-    dur = c2.slider("Storm duration (h)", 1, 72, 24, 1, key="flood_dur")
-    basemap = c3.toggle("Street basemap", value=True, help="Off = offline map without tiles")
+def flood_case_label(req) -> str:
+    return "the real storm of 5 Sept 2022" if req is None else f"{req[0]:g} mm of rain in {req[1]:g} h"
 
+
+def tab_city_flood():
+    ui.intro("Where Bengaluru floods for a given storm, street by street: the chance of water deeper than 0.3 m, "
+             "from 30 model runs on real terrain, land cover, lakes and storm drains.")
+    ss.setdefault("flood_req", None)
+    ss.setdefault("flood_design", None)  # last design storm that ran: (rain mm, hours)
+    case = st.segmented_control("Storm", ["event", "design"], key="flood_case", default="event",
+                                format_func={"event": "Real storm: 5 Sept 2022", "design": "Your own storm"}.get) \
+        or "event"
+    ss.flood_req = None if case == "event" else ss.flood_design
+    if case == "design":
+        with st.form("flood_form", border=False):
+            c1, c2, c3 = st.columns([2, 2, 1])
+            rain = c1.slider("Storm rain (mm)", 10, 300, 130, 10, key="flood_rain")
+            dur = c2.slider("Storm duration (hours)", 1, 72, 4, 1, key="flood_dur")
+            c3.write("")
+            go_ = c3.form_submit_button("Run flood model", type="primary", width="stretch")
+        if go_:
+            with st.spinner(f"Running 30 flood simulations for {rain} mm in {dur} h (about a minute)…"):
+                if ui.guard("Flood ensemble", flood_result, float(rain), float(dur)) is not None:
+                    ss.flood_req = ss.flood_design = (float(rain), float(dur))
+        if ss.flood_req is None:
+            st.caption("Set the storm and press Run. Example: 130 mm in 4 h is a severe Bengaluru cloudburst.")
+            return
+
+    req = ss.flood_req
     layers = ui.guard("Bengaluru land layers", city_layers)
     if layers is None:
         return
-    if ui.guard("Drainage preparation", city_hydro) is None:
-        return
-    out = ui.guard("Flood ensemble", flood_ensemble, rain, dur)
+    with st.spinner("Loading the flood result…"):
+        out = ui.guard("Flood ensemble", flood_result, *(req or (None, None)))
     if out is None:
         return
     prob, depth = out
-    from twin.flood import HOTSPOT_DEPTH_M
-    hot = ui.guard("Hotspot clusters", flood_hotspots, rain, dur)
+    hot = ui.guard("Hotspot clusters", flood_hotspots, *(req or (None, None)), calm="")
     ha = layers.cell_area_m2 / 1e4
+    likely = np.nansum(prob >= 0.5) * ha
+    if req is None:
+        ev = quiet(event_summary) or {}
+        rain_kpi = dict(label="Rain (IMD, night of 4–5 Sept 2022)", value=fmt(ev.get("imd_rain_city_mean_mm"), 0),
+                        unit="mm", sub=f"City average, up to {fmt(ev.get('imd_rain_city_max_mm'), 0)} mm; "
+                                       f"about {fmt(ev.get('duration_h', 4), 0)} h")
+    else:
+        rain_kpi = dict(label="Storm", value=fmt(req[0], 0), unit="mm", sub=f"Over {fmt(req[1], 0)} hours")
     ui.kpi_row([
-        dict(label="Likely flooded area", value=fmt(np.nansum(prob >= 0.5) * ha, 0), unit="ha",
-             sub=f"Chance ≥ 50% of water deeper than {HOTSPOT_DEPTH_M} m"),
-        dict(label="Hotspots", value=str(len(hot)) if hot is not None else "–", sub="Connected flood clusters",
-             tone="saffron"),
-        dict(label="Deepest mean water", value=fmt(np.nanmax(depth), 2), unit="m", sub="Across 30 runs"),
-        dict(label="Area deeper than 0.3 m", value=fmt(np.nansum(depth > HOTSPOT_DEPTH_M) * ha, 0), unit="ha",
-             sub="Ensemble-mean depth", tone="danger"),
+        rain_kpi,
+        dict(label="Likely flooded area", value=fmt(likely, 0), unit="ha", sub="Chance of > 0.3 m water ≥ 50 %",
+             tone="danger"),
+        dict(label="Share of the city grid", value=fmt(100 * likely / (prob.size * ha), 1), unit="%",
+             sub="Of the mapped Bengaluru area"),
+        dict(label="Flood hotspots", value=f"{len(hot):,}" if hot is not None else "–",
+             sub="Flooded patches of 1 ha or more", tone="saffron"),
     ])
-    show = st.segmented_control("Show", ["Flood probability", "Water depth"], default="Flood probability",
-                                key="flood_show") or "Flood probability"
-    if show == "Flood probability":
+    st.write("")
+    show = st.segmented_control("Show", ["Flood chance", "Water depth"], default="Flood chance",
+                                key="flood_show") or "Flood chance"
+    if show == "Flood chance":
         z, vmax, unit, floor = prob, 1.0, "chance", 0.05
     else:
         z, vmax, unit, floor = depth, max(float(np.nanpercentile(depth[depth > 0], 99)) if np.any(depth > 0) else 1.0, 0.3), "m", 0.02
-    if basemap:
-        st.pydeck_chart(flood_deck(z, layers, ui.FLOOD, vmax, floor, hot), height=560)
-        st.caption("Rings mark hotspot clusters. Basemap © CARTO, © OpenStreetMap contributors.")
+    offline = ui.DEV and st.toggle("Offline map (no basemap tiles)", value=False, key="flood_offline")
+    if offline:
+        chart(raster_map(z, layers, ui.FLOOD, unit, zmin=0, zmax=vmax, hide_below=floor, height=560), "flood_offline_map")
     else:
-        chart(raster_map(z, layers, ui.FLOOD, unit, zmin=0, zmax=vmax, hide_below=floor, height=560), "flood_offline")
-    st.caption("Probability = share of 30 runs (rain ±20 %, duration ±25 %) where water exceeds 0.3 m. "
-               "Screening model: SCS curve number runoff + drain capacity + height above nearest drainage.")
+        st.pydeck_chart(flood_deck(z, layers, ui.FLOOD, vmax, floor, hot), height=560)
+    legend = "light cyan = low, deep blue = high" + (" chance" if show == "Flood chance" else f" (0 to {vmax:.1f} m)")
+    st.caption(f"Showing {flood_case_label(req)}. Colour: {legend}. Orange rings: the largest hotspots "
+               "(hover for the nearest hospital, school or underpass). Basemap © CARTO, © OpenStreetMap contributors.")
 
 
 # ====================================================================== 3. Decision Lab
-def lab_sliders(layers, imd_tmax):
-    """VARUNA-parity sliders -> (edits, forcing overrides)."""
+@st.cache_data(max_entries=4)
+def lab_base_weather():
+    """Bengaluru base weather for LAB_DATE: IMD max temperature, ERA5 wind, mixing height, afternoon humidity."""
+    tmax = quiet(imd_point, "tmax", LAB_DATE, *BLR_CENTRE)
+    era = quiet(era5_day, "blr", LAB_DATE)
+    return tmax, era
+
+
+def lab_sliders(layers, era):
+    """Sliders -> (edits, forcing overrides)."""
     w, l, a = st.columns(3)
     with w:
         st.markdown("**Weather**")
-        rain = st.slider("Storm rain (mm)", 10, 400, 150, 10, key="lab_rain")
-        dur = st.slider("Rain duration (h)", 1, 72, 24, key="lab_dur")
-        d_rain = st.slider("Δ rainfall (%)", -50, 200, 0, 5, key="lab_drain")
-        d_t = st.slider("Δ air temperature (°C)", -3.0, 5.0, 0.0, 0.5, key="lab_dt",
-                        help=f"Applied to IMD max temperature for the date ({fmt(imd_tmax)} °C)" if imd_tmax is not None
-                        else "Needs the IMD state for the chosen date as the base temperature.")
+        rain = st.slider("Storm rain (mm)", 10, 300, 130, 10, key="lab_rain")
+        dur = st.slider("Storm duration (hours)", 1, 72, 4, key="lab_dur")
+        d_t = st.slider("Warmer air (°C)", 0.0, 5.0, 0.0, 0.5, key="lab_dt", format="+%.1f",
+                        help="Added to the IMD max temperature of the base day.")
     with l:
         st.markdown("**Land**")
-        ndvi = st.slider("Urban greening (NDVI added)", 0.0, 0.6, 0.0, 0.05, key="lab_ndvi")
-        alb = st.slider("Cool-roof albedo added", 0.0, 0.6, 0.0, 0.05, key="lab_alb")
-        built = st.slider("Added built-up (%)", 0, 50, 0, key="lab_built")
-        cut = st.slider("Drain width cut (%)", 0, 80, 0, key="lab_cut", help="Applied to every mapped drain")
         lakes = []
         if layers is not None and len(layers.lakes):
             opts = layers.lakes.sort_values("name")
-            lakes = st.multiselect("Encroach lakes (fill and build)", opts["id"].tolist(),
-                                   format_func=lambda i: str(opts.set_index("id").loc[i, "name"] or f"Lake #{i}"),
-                                   key="lab_lakes")
-        else:
-            st.caption("Lake list appears once Bengaluru layers are built.")
+            names = opts.set_index("id")["name"]
+            lakes = st.multiselect("Fill and build over lakes", opts["id"].tolist(), key="lab_lakes",
+                                   format_func=lambda i: str(names.get(i) or f"Lake #{i}"),
+                                   placeholder="e.g. Bellandur Lake")
+        cut = st.slider("Narrow all storm drains (%)", 0, 80, 0, key="lab_cut",
+                        help="Silt, encroachment or debris: every mapped drain loses this share of its width.")
+        built = st.slider("More concrete (% of open ground)", 0, 50, 0, key="lab_built")
+        ndvi = st.slider("Plant trees (greenness added)", 0.0, 0.6, 0.0, 0.05, key="lab_ndvi",
+                         help="Added to the satellite greenness index (NDVI) across the city.")
+        alb = st.slider("Cool roofs (reflectivity added)", 0.0, 0.6, 0.0, 0.05, key="lab_alb",
+                        help="Added to roof albedo on built-up cells: white or reflective roofs.")
     with a:
-        st.markdown("**Air (smoke engine)**")
-        speed = st.slider("Wind speed (m/s)", 0.5, 10.0, 3.0, 0.5, key="lab_ws")
-        wdir = st.slider("Wind from (°)", 0, 359, 270, 5, key="lab_wd", help="Meteorological: 270 = from the west")
-        blh = st.slider("Mixing height, BLH (m)", 200, 2000, 1000, 50, key="lab_blh")
-        st.caption("Smoke runs only when a factory or a burn is in the scenario. "
-                   "Fire area is set on a drawn burn polygon in the map tab.")
+        st.markdown("**Air** (for factories and fires)")
+        ws, wd, bl = (era[0], era[1], era[2] or 1000.0) if era else (3.0, 270.0, 1000.0)
+        speed = st.slider("Wind speed (m/s)", 0.5, 10.0, float(np.clip(round(ws * 2) / 2, 0.5, 10)), 0.5, key="lab_ws")
+        wdir = st.slider("Wind from (degrees)", 0, 355, int(round(wd / 5) * 5) % 360, 5, key="lab_wd",
+                         help="0 = from the north, 90 = east, 270 = west.")
+        blh = st.slider("Mixing height (m)", 200, 2000, int(np.clip(round(bl / 50) * 50, 200, 2000)), 50, key="lab_blh",
+                        help="Depth of the air layer smoke mixes into. Low at night, high on sunny afternoons.")
+        if era:
+            st.caption(f"Wind and afternoon mixing height start at ERA5 values for {pd.Timestamp(LAB_DATE):%d %b %Y}.")
 
     edits = []
-    if d_rain:
-        edits.append({"target": "forcing", "var": "rain", "op": "mul", "value": 1 + d_rain / 100})
     if d_t:
         # tmax only: it is the temperature the heat engine uses, and the only one the base forcing carries
         edits.append({"target": "forcing", "var": "tmax", "op": "add", "value": d_t})
@@ -452,19 +728,25 @@ def lab_sliders(layers, imd_tmax):
     edits += [{"type": "remove_lake", "id": int(i), "replace_with": "built"} for i in lakes]
     forcing = {"rain_mm": float(rain), "duration_h": float(dur), "wind": {"speed": speed, "dir_deg": float(wdir)},
                "blh": float(blh)}
-    if imd_tmax is not None:
-        forcing["tmax"] = imd_tmax
     return edits, forcing
 
 
 DRAW_ACTIONS = {
     "Build housing": {"type": "build", "kind": "residential"},
-    "Build factory": {"type": "build", "kind": "factory"},
-    "Build road": {"type": "build", "kind": "road"},
+    "Build a factory": {"type": "build", "kind": "factory"},
+    "Build a road": {"type": "build", "kind": "road"},
     "Plant trees": {"type": "plant_trees"},
     "Burn (fire)": {"type": "burn"},
-    "Remove lake under it": {"type": "remove_lake"},
+    "Fill the lake under it": {"type": "remove_lake"},
 }
+
+
+@st.cache_data
+def big_lakes_geojson(n: int = 400) -> str:
+    """The n largest lakes as GeoJSON: enough to aim at, light enough for the browser."""
+    lk = city_layers().lakes
+    area = lk.to_crs(lk.estimate_utm_crs()).area
+    return lk.assign(a=area.values).nlargest(n, "a")[["name", "geometry"]].to_json()
 
 
 def lab_draw(layers):
@@ -472,44 +754,41 @@ def lab_draw(layers):
     from folium.plugins import Draw
     from streamlit_folium import st_folium
 
-    m = folium.Map(location=BLR_CENTRE, zoom_start=11, tiles=CARTO_DARK, attr=CARTO_ATTR, control_scale=True)
-    if layers is not None:
-        folium.GeoJson(layers.lakes[["name", "geometry"]].to_json(), name="Lakes", tooltip=folium.GeoJsonTooltip(["name"]),
-                       style_function=lambda _: {"color": ui.CYAN, "weight": 1, "fillOpacity": 0.25}).add_to(m)
-        folium.GeoJson(layers.drains[["name", "geometry"]].to_json(), name="Drains",
-                       style_function=lambda _: {"color": "#2F7BD9", "weight": 1.5}).add_to(m)
-    Draw(draw_options={"polyline": False, "circle": False, "circlemarker": False, "marker": False,
-                       "polygon": {"shapeOptions": {"color": ui.SAFFRON}},
-                       "rectangle": {"shapeOptions": {"color": ui.SAFFRON}}},
-         edit_options={"edit": False}).add_to(m)
     col_map, col_act = st.columns([3, 1.3])
     with col_map:
+        m = dark_map(BLR_CENTRE, 12)
+        if layers is not None:
+            folium.GeoJson(big_lakes_geojson(), name="Lakes", tooltip=folium.GeoJsonTooltip(["name"]),
+                           style_function=lambda _: {"color": ui.CYAN, "weight": 1, "fillOpacity": 0.25}).add_to(m)
+        Draw(draw_options={"polyline": False, "circle": False, "circlemarker": False, "marker": False,
+                           "polygon": {"shapeOptions": {"color": ui.SAFFRON}},
+                           "rectangle": {"shapeOptions": {"color": ui.SAFFRON}}},
+             edit_options={"edit": False}).add_to(m)
         out = st_folium(m, height=460, use_container_width=True, returned_objects=["last_active_drawing"], key="lab_map")
     geom = ((out or {}).get("last_active_drawing") or {}).get("geometry")
     with col_act:
         if not geom:
-            st.markdown("Draw a polygon or rectangle on the map, then choose what happens there.")
+            st.markdown("Use the square or polygon tool (top left of the map) to outline an area, "
+                        "then choose what happens there. Lakes are outlined in cyan.")
             return
         action = st.radio("What happens in this area?", list(DRAW_ACTIONS), key="lab_action")
         e = dict(DRAW_ACTIONS[action])
         if e["type"] == "build" and e["kind"] == "factory":
-            e["pm25_kg_h"] = st.number_input("PM2.5 emission (kg/h)", 0.0, 500.0, 5.0, 0.5)
+            e["pm25_kg_h"] = st.number_input("Smoke from the factory (kg PM2.5 per hour)", 0.0, 500.0, 5.0, 0.5)
         if e["type"] == "plant_trees":
-            e["ndvi_add"] = st.slider("NDVI added", 0.05, 0.6, 0.3, 0.05)
+            e["ndvi_add"] = st.slider("Greenness added", 0.05, 0.6, 0.3, 0.05)
         if e["type"] == "burn":
             e["fuel"] = st.selectbox("Fuel", ["forest", "rice_straw"], format_func=lambda f: f.replace("_", " "))
-            area = st.number_input("Fire area (ha, 0 = polygon area)", 0, 50000, 0, 100)
+            area = st.number_input("Fire area (ha, 0 = the drawn area)", 0, 50000, 0, 100)
             if area:
                 e["area_ha"] = float(area)
         new = []
         if e["type"] == "remove_lake":
-            if layers is None:
-                st.caption("Needs Bengaluru layers to find the lake.")
-            else:
+            if layers is not None:
                 from shapely.geometry import shape
                 hit = layers.lakes[layers.lakes.intersects(shape(geom))]
-                st.caption(f"{len(hit)} mapped lake(s) under the polygon: {', '.join(map(str, hit['name'].fillna('unnamed')))}"
-                           if len(hit) else "No mapped lake under this polygon.")
+                st.caption(f"Lakes under the area: {', '.join(map(str, hit['name'].fillna('unnamed')))}"
+                           if len(hit) else "No mapped lake under this area.")
                 new = [{"type": "remove_lake", "id": int(i), "replace_with": "built"} for i in hit["id"]]
         else:
             new = [{**e, "geom": geom}]
@@ -518,48 +797,59 @@ def lab_draw(layers):
             st.toast(f"Added: {action.lower()}")
 
 
+TEXT_DOWN = "Text input is unavailable right now — use the sliders or draw on the map."
+
+
 def lab_text():
-    st.markdown("Write the what-if in Hindi, Hinglish or English. The language model only translates it into "
-                "edits; the twin's engines do every calculation.")
-    txt = st.text_area("What-if", placeholder="Bellandur jheel bhar do aur 3 din 150 mm baarish karo",
+    st.markdown("Describe the change in English, Hindi or Hinglish. A language model only turns your words into "
+                "the same edits the sliders make; the twin's own engines do every calculation.")
+    txt = st.text_area("What-if", placeholder="Fill Bellandur lake and make it rain 150 mm in 6 hours",
                        key="lab_text", label_visibility="collapsed")
-    if st.button("Translate to edits", disabled=not txt.strip(), key="lab_parse"):
-        with st.spinner("Translating…"):
-            parsed = ui.guard("Text what-if", parse_text, txt,
-                              hint="Sliders and the map work without it.")
-        if parsed is not None:
-            ss.lab_parsed = parsed
+    if st.button("Turn into edits", disabled=not txt.strip(), key="lab_parse"):
+        with st.spinner("Reading your what-if…"):
+            try:
+                from twin import scenario
+                ss.lab_parsed = scenario.parse_text(txt)
+                ss.lab_parse_err = None
+                ss.lab_parse_model = scenario.parse_text.last_model
+            except Exception as err:  # noqa: BLE001 - 401, network, refusal: sliders and map still work
+                ss.lab_parse_err = f"{type(err).__name__}: {err}"
+                ss.lab_parsed = []
+    if ss.get("lab_parse_err"):
+        st.info(TEXT_DOWN)
+        if ui.DEV:
+            st.code(ss.lab_parse_err, language=None)
     if not ss.get("lab_parsed"):
         return
+    if ui.DEV and ss.get("lab_parse_model"):
+        st.caption(f"Parsed by {ss.lab_parse_model}")
     rows = pd.DataFrame({
         "keep": [not e.get("rejected") for e in ss.lab_parsed],
         "edit": [describe(e) for e in ss.lab_parsed],
-        "json": [json.dumps({k: v for k, v in e.items() if k != "rejected"}, ensure_ascii=False, default=str)
-                 for e in ss.lab_parsed],
-        "problem": [e.get("rejected", "") for e in ss.lab_parsed],
+        "problem": [en(e.get("rejected", "")) for e in ss.lab_parsed],
     })
-    ui.chips([(describe(e), edit_kind(e)) for e in ss.lab_parsed])
+    cfg = {"keep": st.column_config.CheckboxColumn("Use", width="small"),
+           "edit": st.column_config.TextColumn("Change"),
+           "problem": st.column_config.TextColumn("Needs attention")}
+    if ui.DEV:  # raw JSON stays editable for the team
+        rows["json"] = [json.dumps({k: v for k, v in e.items() if k != "rejected"}, ensure_ascii=False, default=str)
+                        for e in ss.lab_parsed]
+        cfg["json"] = st.column_config.TextColumn("Edit (JSON, editable)", width="large")
     edited = st.data_editor(rows, hide_index=True, width="stretch", key="lab_parsed_editor",
-                            disabled=["edit", "problem"],
-                            column_config={"keep": st.column_config.CheckboxColumn("Use", width="small"),
-                                           "json": st.column_config.TextColumn("Edit (JSON, editable)", width="large"),
-                                           "problem": st.column_config.TextColumn("Needs attention")})
+                            disabled=["edit", "problem"], column_config=cfg)
     if st.button("Confirm and add to scenario", type="primary", key="lab_confirm"):
         added = 0
-        for _, r in edited[edited["keep"]].iterrows():
+        for i, r in edited[edited["keep"]].iterrows():
             try:
-                ss.lab_edits.append({"src": "text", "edit": json.loads(r["json"])})
-                added += 1
+                e = json.loads(r["json"]) if "json" in r else {k: v for k, v in ss.lab_parsed[i].items() if k != "rejected"}
             except json.JSONDecodeError as err:
                 st.error(f"Not valid JSON, skipped: {r['json'][:80]} ({err.msg})")
+                continue
+            ss.lab_edits.append({"src": "text", "edit": e})
+            added += 1
         ss.lab_parsed = []
-        st.toast(f"Added {added} edit(s)")
+        st.toast(f"Added {added} change(s)")
         st.rerun()
-
-
-def parse_text(txt):
-    from twin import scenario
-    return scenario.parse_text(txt)
 
 
 def validate_edits(edits):
@@ -572,197 +862,272 @@ def run_scenario(edits, base):
     return scenario.run(edits, base)
 
 
-def tab_decision_lab(ctx):
+def tab_decision_lab():
     ss.setdefault("lab_edits", [])
     ss.setdefault("lab_runs", {})
     ss.setdefault("lab_parsed", [])
+    ui.intro("Test a decision before anyone builds, burns or drains: change Bengaluru's land or weather, run the "
+             "twin, and see the change in flooding, heat, greenness and smoke against today's city.")
 
     layers = ui.guard("Bengaluru land layers", city_layers)
-    imd = quiet(nat_state, ctx["date"])
-    imd_tmax = None
-    if imd is not None:
-        v = float(imd["tmax"].isel(time=-1).sel(lat=BLR_CENTRE[0], lon=BLR_CENTRE[1], method="nearest"))
-        imd_tmax = v if np.isfinite(v) else None
+    if layers is None:
+        return
+    tmax, era = lab_base_weather()
 
-    ui.section("Change something", "Three ways in: sliders for common changes, a map for a specific place, "
-                                   "or plain words. All of them become the same list of edits below.")
     t1, t2, t3 = st.tabs(["Sliders", "Draw on map", "Describe in words"])
     with t1:
-        slider_edits, forcing = lab_sliders(layers, imd_tmax)
+        slider_edits, forcing = lab_sliders(layers, era)
     with t2:
         lab_draw(layers)
     with t3:
         lab_text()
+    if tmax is not None:
+        forcing["tmax"] = tmax
+    if era and era[3] is not None:
+        forcing["rh"] = era[3]
 
-    # ---- edit list
-    ui.section("Scenario edits", "Slider edits follow the sliders. Map and text edits stay until you remove them.")
+    ui.section("Your scenario", "Slider changes follow the sliders. Map and text changes stay until you remove them.")
     ui.chips([(describe(e), edit_kind(e)) for e in slider_edits])
     keep = [True] * len(ss.lab_edits)
     if ss.lab_edits:
         df = pd.DataFrame({"keep": True, "from": [x["src"] for x in ss.lab_edits],
                            "edit": [describe(x["edit"]) for x in ss.lab_edits]})
         ed = st.data_editor(df, hide_index=True, width="stretch", disabled=["from", "edit"], key="lab_edit_table",
-                            column_config={"keep": st.column_config.CheckboxColumn("Use", width="small")})
+                            column_config={"keep": st.column_config.CheckboxColumn("Use", width="small"),
+                                           "from": st.column_config.TextColumn("From", width="small"),
+                                           "edit": st.column_config.TextColumn("Change")})
         keep = ed["keep"].tolist()
-        if st.button("Clear map and text edits", key="lab_clear"):
+        if st.button("Remove map and text changes", key="lab_clear"):
             ss.lab_edits = []
             st.rerun()
     edits = slider_edits + [x["edit"] for x, k in zip(ss.lab_edits, keep) if k]
     if not edits:
-        st.caption("No edits yet. Running now gives the baseline.")
+        st.caption(f"No changes yet: running now shows today's city under {forcing['rain_mm']:g} mm "
+                   f"in {forcing['duration_h']:g} h.")
 
-    from_val = ui.guard("Scenario validator", validate_edits, edits)
-    if from_val is not None and from_val[1]:
-        ui.section("Rejected edits", "The twin will not guess at these.")
-        ui.rejected(from_val[1], describe)
+    val = ui.guard("Scenario validator", validate_edits, edits, calm="")
+    if val is not None and val[1]:
+        ui.section("Changes the twin will not make", "It does not guess at these.")
+        show_rejected(val[1])
 
     c1, c2, _ = st.columns([1, 1.2, 3])
-    slot = c1.segmented_control("Save as", ["A", "B"], default="A", key="lab_slot") or "A"
-    go_ = c2.button("Run scenario", type="primary", disabled=layers is None, key="lab_run", width="stretch")
-    if layers is None:
-        return
+    slot = c1.segmented_control("Save result as", ["A", "B"], default="A", key="lab_slot") or "A"
+    c2.write("")
+    go_ = c2.button("Run scenario", type="primary", key="lab_run", width="stretch")
     if go_:
-        hydro = ui.guard("Drainage preparation", city_hydro)
-        base = {"layers": layers, "hydro": hydro, "forcing": forcing, "fires": None, "ensemble_n": 30}
+        base = {"layers": layers, "hydro": ui.guard("Drainage preparation", city_hydro, calm=""), "forcing": forcing,
+                "fires": None, "ensemble_n": 30}
         base_key = json.dumps(forcing, sort_keys=True, default=str)
-        with st.spinner("Running engines…"):
+        with st.spinner("Running flood (30 runs), heat, greenness and smoke engines — about a minute…"):
             if ss.get("lab_baseline_key") != base_key:
-                b = ui.guard("Baseline run", run_scenario, [], base)
+                b = ui.guard("Baseline run", run_scenario, [], base, calm="The run could not finish. Try again.")
                 if b is None:
                     return
                 ss.lab_baseline, ss.lab_baseline_key = b, base_key
-            res = ui.guard("Scenario run", run_scenario, edits, base)
+            res = ui.guard("Scenario run", run_scenario, edits, base, calm="The run could not finish. Try again.")
         if res is not None:
             ss.lab_runs[slot] = {"res": res, "edits": [describe(e) for e in edits], "baseline": ss.lab_baseline}
 
     if not ss.lab_runs:
         return
-    shown = st.segmented_control("Show result", sorted(ss.lab_runs), default=slot if slot in ss.lab_runs
-                                 else sorted(ss.lab_runs)[0], key="lab_show") or sorted(ss.lab_runs)[0]
-    render_run(ss.lab_runs[shown])
     if {"A", "B"} <= set(ss.lab_runs):
+        shown = st.segmented_control("Show", ["A", "B", "A vs B"], default="A vs B", key="lab_show") or "A vs B"
+    else:
+        shown = next(iter(ss.lab_runs))
+    if shown == "A vs B":
         render_compare(ss.lab_runs["A"]["res"], ss.lab_runs["B"]["res"])
+    else:
+        render_run(ss.lab_runs[shown], shown)
 
 
-def render_run(run):
+IMPACT = {"flooded_ha": ("Flooded area (> 0.3 m)", "ha", 0), "hotspots": ("Flood hotspots", "", 0),
+          "mean_lst_delta_c": ("Mean surface temperature change", "°C", 2), "max_pm25": ("Peak added smoke PM2.5", "µg/m³", 0),
+          "heat_index": ("Feels-like temperature (heat index)", "°C", 1)}
+DIFF_TITLE = {"flood_depth": ("Water depth change", "m"), "flood_prob": ("Flood chance change", ""),
+              "heat_lst_delta": ("Surface temperature change", "°C"), "vegetation_ndvi_delta": ("Greenness change", "")}
+
+
+def heat_index_of(run) -> float:
+    """Mean heat index of a run; computed from its forcing when the heat engine did not report one."""
+    hi = (run.get("heat") or {}).get("heat_index")
+    if hi is None:
+        f = run.get("forcing") or {}
+        if "tmax" not in f or "rh" not in f:
+            return np.nan
+        from twin import heat
+        hi = heat.heat_index(f["tmax"], f["rh"])
+    return float(np.nanmean(hi))
+
+
+def impact_table(a, b, a_name, b_name):
     from twin import scenario
+    t = scenario.compare(a, b)["table"].set_index("metric")
+    t.loc["heat_index"] = [heat_index_of(a), heat_index_of(b), heat_index_of(b) - heat_index_of(a)]
+    if "mean_lst_delta_c" in t.index:  # a change vs today: missing means no change
+        r = t.loc["mean_lst_delta_c", ["A", "B"]].astype(float)
+        if r.notna().any():
+            r = r.fillna(0.0)
+            t.loc["mean_lst_delta_c"] = [r["A"], r["B"], r["B"] - r["A"]]
+    rows = []
+    for k, (lab, unit, d) in IMPACT.items():
+        if k in t.index and (np.isfinite(t.loc[k, "A"]) or np.isfinite(t.loc[k, "B"])):
+            r = t.loc[k]
+            rows.append({"Measure": lab + (f" ({unit})" if unit else ""), a_name: fmt(r["A"], d), b_name: fmt(r["B"], d),
+                         "Change": ("+" if r["delta"] > 0 else "") + fmt(r["delta"], d)})
+    return t, pd.DataFrame(rows)
+
+
+def render_run(run, slot):
     res, base = run["res"], run["baseline"]
-    ui.section("What changes", "Baseline = same weather, today's land. Notes come from the twin itself.")
-    ui.chips([(e, "other") for e in run["edits"]])
-    ui.notes(res.get("notes") or [])
-    if res.get("rejected"):
-        ui.rejected(res["rejected"], describe)
-    cmp = scenario.compare(base, res)
-    t = cmp["table"].set_index("metric")
-    labels = {"flooded_ha": ("Flooded area", "ha", 0), "hotspots": ("Hotspots", "", 0),
-              "mean_lst_delta_c": ("Mean surface temp change", "°C", 2), "max_pm25": ("Peak smoke PM2.5", "µg/m³", 0)}
+    ui.section(f"Result {slot}: what changes", "Compared with today's city under the same weather.")
+    ui.chips([(e, "other") for e in run["edits"]] or [("No changes: baseline", "other")])
+    t, table = impact_table(base, res, "Today", f"Scenario {slot}")
     items = []
-    for k, (lab, unit, d) in labels.items():
+    for k in ("flooded_ha", "hotspots", "heat_index", "max_pm25"):
+        lab, unit, d = IMPACT[k]
         if k in t.index and np.isfinite(t.loc[k, "B"]):
             delta = t.loc[k, "delta"]
-            sub = f"Baseline {fmt(t.loc[k, 'A'], d)} {unit}, change {'+' if delta >= 0 else ''}{fmt(delta, d)}" \
-                if np.isfinite(t.loc[k, "A"]) else "Not in baseline"
+            sub = (f"Today {fmt(t.loc[k, 'A'], d)} {unit}, change {'+' if delta >= 0 else ''}{fmt(delta, d)}"
+                   if np.isfinite(t.loc[k, "A"]) else "Not present today")
             items.append(dict(label=lab, value=fmt(t.loc[k, "B"], d), unit=unit, sub=sub,
                               tone="danger" if np.isfinite(delta) and delta > 0 else "cyan"))
     if items:
         ui.kpi_row(items)
+    notes = condensed_notes(res.get("notes") or [])
+    if notes:
+        ui.notes(notes[:5])
+        if len(notes) > 5:
+            with st.expander(f"All {len(notes)} notes from the engines"):
+                ui.notes(notes[5:])
+    if res.get("rejected"):
+        show_rejected(res["rejected"])
 
+    from twin import scenario
+    cmp = scenario.compare(base, res)
     layers = res["layers"]
     fl_a, fl_b = res.get("flood"), base.get("flood")
     if fl_a and fl_b:
         vmax = max(float(np.nanpercentile(fl_b["depth"], 99.5)), 0.3)
         c1, c2, c3 = st.columns(3)
         with c1:
-            chart(raster_map(fl_b["depth"], layers, ui.FLOOD, "m", "Before: water depth", 0, vmax, hide_below=0.02), "lab_fb")
+            chart(raster_map(fl_b["depth"], layers, ui.FLOOD, "m", "Today: water depth", 0, vmax, hide_below=0.02,
+                             height=400), "lab_fb")
         with c2:
-            chart(raster_map(fl_a["depth"], layers, ui.FLOOD, "m", "After: water depth", 0, vmax, hide_below=0.02), "lab_fa")
+            chart(raster_map(fl_a["depth"], layers, ui.FLOOD, "m", f"Scenario {slot}: water depth", 0, vmax,
+                             hide_below=0.02, height=400), "lab_fa")
         with c3:
             diff = cmp["maps"].get("flood_depth")
             if diff is not None:
                 lim = max(float(np.nanpercentile(np.abs(diff), 99.5)), 0.05)
-                chart(raster_map(diff, layers, ui.DELTA, "m", "Difference", -lim, lim, 0, how="mean"), "lab_fd")
+                chart(raster_map(diff, layers, ui.DELTA, "m", "Change (red = deeper)", -lim, lim, 0, how="mean",
+                                 height=400), "lab_fd")
     heat, veg, smk = res.get("heat") or {}, res.get("vegetation") or {}, res.get("smoke") or {}
     extra = []
     if heat.get("lst_delta") is not None:
         extra.append(("Surface temperature change", heat["lst_delta"], ui.DELTA, "°C"))
-    if heat.get("air_delta") is not None:
-        extra.append(("Air temperature change", heat["air_delta"], ui.DELTA, "°C"))
     if veg.get("ndvi_delta") is not None:
-        extra.append(("Greenness (NDVI) change", veg["ndvi_delta"], ui.NDVI, "NDVI"))
-    for i in range(0, len(extra), 2):
-        cols = st.columns(2)
-        for col, (title, z, scale, unit) in zip(cols, extra[i:i + 2]):
-            lim = max(float(np.nanpercentile(np.abs(z), 99.5)), 0.01)
-            with col:
-                chart(raster_map(z, layers, scale, unit, title, -lim, lim, 0, how="mean"), f"lab_x{i}{title}")
+        extra.append(("Greenness change (NDVI)", veg["ndvi_delta"], ui.NDVI, ""))
     if smk.get("pm25") is not None:
-        chart(da_map(smk["pm25"].max("time").where(lambda x: x >= 1), ui.PM25_SCALE, "µg/m³",
-                     "Peak smoke PM2.5 (added by this scenario's sources)", zmin=0, zmax=ui.PM25_BREAKS[-1]), "lab_smk")
-    with st.expander("Impact table"):
-        st.dataframe(cmp["table"].rename(columns={"A": "baseline", "B": "scenario"}), hide_index=True, width="stretch")
+        if float(smk["pm25"].max()) >= 1:
+            extra.append(("smoke", smk["pm25"], None, "µg/m³"))
+        else:
+            st.caption("The smoke model ran, but the added PM2.5 stays below 1 µg/m³ everywhere.")
+    cols = st.columns(len(extra)) if extra else []
+    for col, (title, z, scale, unit) in zip(cols, extra):
+        with col:
+            if title == "smoke":
+                chart(da_map(z.max("time").where(lambda x: x >= 1), ui.PM25_SCALE, unit, "Peak added smoke PM2.5",
+                             zmin=0, zmax=ui.PM25_BREAKS[-1], height=400), "lab_smk")
+                continue
+            lim = max(float(np.nanpercentile(np.abs(z), 99.5)), 0.01)
+            chart(raster_map(z, layers, scale, unit, title, -lim, lim, 0, how="mean", height=400), f"lab_x{title}")
+    st.markdown("**Impact table**")
+    st.dataframe(table, hide_index=True, width="stretch")
     fl_assets = (fl_a or {}).get("assets")
     if fl_assets is not None and len(fl_assets):
-        with st.expander(f"Assets at risk in this scenario ({len(fl_assets)})"):
-            st.dataframe(fl_assets, hide_index=True, width="stretch",
-                         column_config={"prob": st.column_config.ProgressColumn("chance", min_value=0, max_value=1)})
+        with st.expander(f"Assets ranked by flood chance in this scenario ({int((fl_assets['prob'] > 0).sum()):,} at risk)"):
+            st.dataframe(assets_view(fl_assets), hide_index=True, width="stretch", column_config=ASSET_COLS)
 
 
 def render_compare(a, b):
     from twin import scenario
     ui.section("Scenario A vs B", "B minus A, same weather. Red = B is worse.")
+    _, table = impact_table(a, b, "Scenario A", "Scenario B")
+    st.dataframe(table, hide_index=True, width="stretch")
     cmp = scenario.compare(a, b)
-    st.dataframe(cmp["table"], hide_index=True, width="stretch")
-    maps = [(k, v) for k, v in cmp["maps"].items() if k != "smoke_pm25"][:2]
-    cols = st.columns(max(len(maps), 1))
+    maps = [(k, v) for k, v in cmp["maps"].items() if k in DIFF_TITLE and np.nanmax(np.abs(v)) > 0][:3]
+    if not maps:
+        st.caption("A and B give the same maps.")
+        return
+    cols = st.columns(len(maps))
     for col, (k, z) in zip(cols, maps):
         lim = max(float(np.nanpercentile(np.abs(z), 99.5)), 0.01)
+        title, unit = DIFF_TITLE[k]
         with col:
-            chart(raster_map(z, a["layers"], ui.DELTA, "", k.replace("_", " "), -lim, lim, 0, how="mean"), f"cmp_{k}")
+            chart(raster_map(z, a["layers"], ui.DELTA, unit, title, -lim, lim, 0, how="mean", height=400), f"cmp_{k}")
 
 
 # ====================================================================== 4. Smoke & Fire
 SMOKE = {
-    "punjab_delhi": {"label": "Punjab to Delhi, crop-residue fires", "fuel": "rice_straw", "fire": (75.84, 30.25),
-                     "receptors": {"Delhi": (77.21, 28.61), "Chandigarh": (76.78, 30.73)}, "dir": 315},
-    "uttarakhand": {"label": "Uttarakhand forest fires", "fuel": "forest", "fire": (79.45, 29.38),
-                    "receptors": {"Haldwani": (79.51, 29.22), "Dehradun": (78.03, 30.32)}, "dir": 315},
+    "punjab_delhi": {"label": "Punjab to Delhi: crop-residue fires", "fuel": "rice_straw", "fire": (75.84, 30.25),
+                     "receptors": {"Delhi": (77.21, 28.61), "Chandigarh": (76.78, 30.73)},
+                     "dates": (Date(2024, 10, 15), Date(2024, 11, 30)), "default": Date(2024, 11, 1)},
+    "uttarakhand": {"label": "Uttarakhand: forest fires", "fuel": "forest", "fire": (79.45, 29.38),
+                    "receptors": {"Haldwani": (79.51, 29.22), "Dehradun": (78.03, 30.32)},
+                    "dates": (Date(2024, 4, 1), Date(2024, 5, 31)), "default": Date(2024, 5, 1)},
 }
 
 
-def tab_smoke(ctx):
-    default = ctx["region"] if ctx["region"] in SMOKE else "punjab_delhi"
-    region = st.segmented_control("Case", list(SMOKE), default=default, format_func=lambda r: SMOKE[r]["label"],
-                                  key="smoke_region") or default
+def tab_smoke():
+    ui.intro("Follow smoke from real satellite-detected fires (or a fire you place) to the cities downwind, "
+             "and see why the same smoke is far worse on a calm winter night.")
+    region = st.segmented_control("Case", list(SMOKE), default="punjab_delhi", format_func=lambda r: SMOKE[r]["label"],
+                                  key="smoke_region") or "punjab_delhi"
     cfg = SMOKE[region]
     left, right = st.columns([1.1, 2])
     with left:
-        src_mode = st.radio("Fires", ["Satellite fire points (FIRMS)", "Place a fire yourself"], key="smoke_src")
+        lo_d, hi_d = cfg["dates"]
+        d = st.date_input("Date", value=cfg["default"], min_value=lo_d, max_value=hi_d, key=f"smoke_date_{region}",
+                          help="Fires from this day and the day before.")
+        date = d.isoformat()
+        src_mode = st.radio("Fires", ["Satellite fire detections (NASA FIRMS)", "Place a fire yourself"],
+                            key="smoke_src", horizontal=False)
         sources = None
         if src_mode.startswith("Satellite"):
-            df = ui.guard("FIRMS fire points", firms_points, region, ctx["date"])
+            with st.spinner("Loading NASA FIRMS fire detections…"):
+                df = ui.guard("FIRMS fire points", firms_points, region, date)
             if df is not None:
-                st.caption(f"{len(df):,} VIIRS detections on {ctx['date']} and the day before.")
                 if len(df):
                     from twin import smoke
                     sources = smoke.firms_to_sources(df)
+                    st.caption(f"{len(df):,} fire detections (VIIRS) on {d - pd.Timedelta(days=1):%d %b} and {d:%d %b}.")
                 else:
-                    st.info("No fire detections in this region for this date. Pick another date or place a fire.")
+                    st.info("No fires detected in this region on these days. Pick another date or place a fire.")
         else:
             sources = smoke_user_fire(region, cfg)
+        era = quiet(era5_day, region, date)
+        ws, wd, bl = (era[0], era[1], era[2] or 1000.0) if era else (3.0, 315.0, 1000.0)
         st.markdown("**Weather for the run**")
-        speed = st.slider("Wind speed (m/s)", 0.5, 10.0, 3.0, 0.5, key="smoke_ws")
-        wdir = st.slider("Wind from (°)", 0, 359, cfg["dir"], 5, key=f"smoke_wd_{region}")
-        blh = st.slider("Mixing height, BLH (m)", 200, 2000, 1000, 50, key="smoke_blh",
-                        help="Winter nights: 200–400 m. Sunny afternoons: 1500 m and more.")
-        hours = st.select_slider("Run length", [24, 48], 48, format_func=lambda h: f"{h} h", key="smoke_hours")
-        receptor = st.selectbox("Watch city", list(cfg["receptors"]), key=f"smoke_rec_{region}")
+        speed = st.slider("Wind speed (m/s)", 0.5, 10.0, float(np.clip(round(ws * 2) / 2, 0.5, 10)), 0.5,
+                          key=f"smoke_ws_{region}_{date}")
+        wdir = st.slider("Wind from (degrees)", 0, 355, int(round(wd / 5) * 5) % 360, 5, key=f"smoke_wd_{region}_{date}",
+                         help="0 = from the north, 270 = from the west, 315 = from the north-west.")
+        blh = st.slider("Mixing height (m)", 200, 2000, int(np.clip(round(bl / 50) * 50, 200, 2000)), 50,
+                        key=f"smoke_blh_{region}_{date}",
+                        help="Depth of the air layer smoke mixes into. Winter nights: 200–400 m. Sunny afternoons: 1,500 m+.")
+        if era:
+            st.caption(f"Weather starts at ERA5 values for {d:%d %b %Y} (wind: daily average"
+                       + ("; mixing height: afternoon)." if era[2] else "). Mixing height: typical afternoon value."))
+        c1, c2 = st.columns(2)
+        hours = c1.selectbox("Run length", [24, 48], index=1, format_func=lambda h: f"{h} hours", key="smoke_hours")
+        receptor = c2.selectbox("Watch city", list(cfg["receptors"]), key=f"smoke_rec_{region}")
         if st.button("Run smoke model", type="primary", disabled=not sources, width="stretch", key="smoke_run"):
             ss.smoke_req = dict(sources_json=json.dumps(sources, default=str), speed=speed, dir_deg=float(wdir),
                                 blh=float(blh), region=region, hours=int(hours))
     with right:
         req = ss.get("smoke_req")
         if not req or req["region"] != region:
-            ui.empty_state("Smoke plume", "Choose fires and weather on the left, then run the smoke model.")
+            ui.pending("Choose the fires and the weather on the left, then press Run smoke model.")
             return
         pm = ui.guard("Smoke engine", smoke_run, **req)
         if pm is None:
@@ -778,29 +1143,28 @@ def smoke_user_fire(region, cfg):
     ss.setdefault(klon, cfg["fire"][0])
     ss.setdefault(klat, cfg["fire"][1])
     lo, la, hi, ha = C.BBOX[region]
-    m = folium.Map(location=[(la + ha) / 2, (lo + hi) / 2], zoom_start=7, tiles=CARTO_DARK, attr=CARTO_ATTR)
+    m = dark_map([(la + ha) / 2, (lo + hi) / 2], 7)
     folium.CircleMarker([ss[klat], ss[klon]], radius=8, color=ui.SAFFRON, fill=True).add_to(m)
     out = st_folium(m, height=260, use_container_width=True, returned_objects=["last_clicked"], key=f"fire_map_{region}")
     click = (out or {}).get("last_clicked")
     if click and click != ss.get(f"fire_click_{region}"):
         ss[f"fire_click_{region}"] = click
-        ss[klon], ss[klat] = round(click["lng"], 3), round(click["lat"], 3)
+        ss[klon] = float(np.clip(round(click["lng"], 3), lo, hi))
+        ss[klat] = float(np.clip(round(click["lat"], 3), la, ha))
         st.rerun()
-    st.caption("Click the map to move the fire.")
-    c1, c2 = st.columns(2)
-    lon = c1.number_input("Longitude", lo, hi, key=klon, format="%.3f")
-    lat = c2.number_input("Latitude", la, ha, key=klat, format="%.3f")
+    st.caption(f"Fire at {ss[klat]:.2f}°N, {ss[klon]:.2f}°E. Click the map to move it.")
     from twin import smoke
     fuels = list(smoke.PRESETS)
-    fuel = st.selectbox("Fuel", fuels, index=fuels.index(cfg["fuel"]) if cfg["fuel"] in fuels else 0,
-                        format_func=lambda f: f.replace("_", " "), key=f"fire_fuel_{region}")
+    c1, c2 = st.columns(2)
+    fuel = c1.selectbox("Fuel", fuels, index=fuels.index(cfg["fuel"]) if cfg["fuel"] in fuels else 0,
+                        format_func=lambda f: f.replace("_", " ").capitalize(), key=f"fire_fuel_{region}")
+    burn_h = c2.slider("Burning time (h)", 1, 24, 6, key=f"fire_hours_{region}")
     area = st.slider("Fire area (ha)", 0, 50000, 5000, 500, key=f"fire_area_{region}")
-    burn_h = st.slider("Burning time (h)", 1, 24, 6, key=f"fire_hours_{region}")
     if not area:
         return None
     kg = smoke.fire_emission_kg(area, **smoke.PRESETS[fuel])
-    st.caption(f"Emission: {kg:,.0f} kg PM2.5 (area × fuel load × combustion × emission factor).")
-    return [{"lon": lon, "lat": lat, "pm25_kg": float(kg), "start_h": 0, "duration_h": float(burn_h)}]
+    st.caption(f"Emits {kg:,.0f} kg of PM2.5 (area × fuel load × share burned × emission factor).")
+    return [{"lon": ss[klon], "lat": ss[klat], "pm25_kg": float(kg), "start_h": 0, "duration_h": float(burn_h)}]
 
 
 def smoke_views(pm, req, rec_ll, receptor):
@@ -808,215 +1172,280 @@ def smoke_views(pm, req, rec_ll, receptor):
     from twin import smoke
 
     at = lambda da: float(da.sel(lon=rec_ll[0], lat=rec_ll[1], method="nearest").mean("time"))  # noqa: E731
-    night = ui.guard("Winter-night run", smoke_run, **{**req, "blh": 300.0}) if req["blh"] > 300 else None
+    night = ui.guard("Winter-night run", smoke_run, **{**req, "blh": 300.0}, calm="") if req["blh"] > 300 else None
     c_day = at(pm)
-    items = [dict(label=f"Smoke PM2.5 at {receptor}", value=fmt(c_day, 0), unit="µg/m³",
-                  sub=f"Mean over {req['hours']} h, BLH {req['blh']:.0f} m"),
-             dict(label="Peak anywhere", value=fmt(float(pm.max()), 0), unit="µg/m³", sub="Highest hourly cell")]
+    misses = c_day < 0.5
+    items = [dict(label=f"Added smoke at {receptor}", value=fmt(c_day, 0), unit="µg/m³",
+                  sub=(f"The plume misses {receptor} with this wind. Try another wind direction." if misses else
+                       f"PM2.5, mean over {req['hours']} h, mixing height {req['blh']:,.0f} m"),
+                  tone="saffron" if misses else "cyan"),
+             dict(label="Peak anywhere", value=fmt(float(pm.max()), 0), unit="µg/m³", sub="Highest hourly value")]
     if night is not None:
-        c_night = at(night)
-        items.append(dict(label="Same smoke, winter night", value=f"×{fmt(c_night / c_day, 1)}" if c_day > 0 else "–",
-                          sub=f"BLH {req['blh']:.0f} m → 300 m: {fmt(c_day, 0)} → {fmt(c_night, 0)} µg/m³", tone="danger"))
+        # at the watched city if the plume reaches it, else the regional peak
+        a, b = (c_day, at(night)) if not misses else (float(pm.max()), float(night.max()))
+        where = receptor if not misses else "the peak"
+        items.append(dict(label="Same smoke, shallow night air", value=f"×{fmt(b / a, 1)}" if a > 0 else "–",
+                          sub=f"At {where}, mixing height {req['blh']:,.0f} → 300 m: {fmt(a, 0)} → {fmt(b, 0)} µg/m³",
+                          tone="danger"))
     ui.kpi_row(items)
-    st.caption("Same fires, same wind. A shallow night-time mixing layer squeezes the smoke into less air, "
-               "so the concentration rises roughly in proportion.")
+    if night is not None:
+        st.caption("Same fires, same wind. A shallow night-time air layer squeezes the smoke into less air, "
+                   "so the concentration rises roughly in proportion.")
 
     step = max(1, pm.sizes["time"] // 24)
     frames = pm.isel(time=slice(None, None, step))
     z = frames.where(frames >= 1).values
     fig = px.imshow(z, x=pm["lon"].values, y=pm["lat"].values, animation_frame=0, origin="lower",
-                    color_continuous_scale=ui.PM25_SCALE, range_color=(0, ui.PM25_BREAKS[-1]), aspect="equal",
+                    # continuous scale: fire-only increments are mostly inside the first AQI band
+                    color_continuous_scale="Plasma", range_color=(0, max(10.0, float(np.nanpercentile(z, 99.5)))),
+                    aspect="equal",
                     labels={"color": "µg/m³"})
     hours = [str(t) for t in frames["time"].values]
     for s, h in zip(fig.layout.sliders[0].steps, hours):
         s.label = f"+{h} h" if h.isdigit() else h[:16]
-    fig.layout.sliders[0].currentvalue = dict(prefix="", font=dict(color=ui.INK, size=13))
+    fig.layout.sliders[0].currentvalue = dict(prefix="Hour ", font=dict(color=ui.INK, size=13))
     fig.add_scatter(x=[rec_ll[0]], y=[rec_ll[1]], mode="markers+text", text=[receptor], textposition="top center",
                     marker=dict(color=ui.INK, size=8, symbol="diamond"), textfont=dict(color=ui.INK), showlegend=False)
-    ui.section("Plume", "PM2.5 added by these fires (background pollution not included). Press play.")
-    chart(ui.style(fig, 520), "smoke_anim")
+    fig.update_xaxes(ticksuffix="°E")
+    fig.update_yaxes(ticksuffix="°N")
+    ui.section("Smoke plume", "PM2.5 added by these fires (background pollution not included). Press ▶ to play. "
+               "Colour shows the plume shape; the air-quality category is below.")
+    chart(ui.style(fig, 540), "smoke_anim")
 
-    ui.section("Air quality category", "CPCB National AQI from the first 24 h mean of smoke PM2.5.")
+    ui.section("Air quality from this smoke", "CPCB National AQI category of the first 24 h average of the added PM2.5.")
     day = pm.isel(time=slice(0, 24)).mean("time").values
     aqi = smoke.aqi_pm25(day.ravel()).reshape(day.shape)  # 1-D call: aqi_pm25 transposes 2-D input (smoke.py:157)
-    aqi = np.where(np.asarray(aqi) <= 0, np.nan, aqi)
+    aqi = np.where(day < 1, np.nan, aqi)  # below 1 µg/m³ the smoke adds nothing worth colouring
     fig2 = ui.map_fig(aqi, pm["lon"].values, pm["lat"].values, ui.AQI_SCALE, "AQI", zmin=0, zmax=500, height=440)
     st_ = quiet(aq_stations)
     if st_ is not None and len(st_):
-        fig2.add_scatter(x=st_["lon"], y=st_["lat"], mode="markers", text=st_["name"], name="CPCB stations",
+        lo, la, hi, ha = C.BBOX[req["region"]]
+        st_ = st_[st_["lon"].between(lo, hi) & st_["lat"].between(la, ha)]
+        fig2.add_scatter(x=st_["lon"], y=st_["lat"], mode="markers", text=st_["name"], name="Monitoring stations",
                          marker=dict(color="rgba(0,0,0,0)", size=9, line=dict(color=ui.INK, width=1.5)),
                          hovertemplate="%{text}<extra>station</extra>")
-    else:
-        st.caption("Station overlay appears when CPCB/OpenAQ files are in data/raw/aq/.")
+        fig2.update_layout(legend=dict(orientation="h", y=-0.08))
     chart(fig2, "smoke_aqi")
     ui.md('<div class="ict-chips">' + "".join(ui.pill(f"{n} ≤{hi}", c, dark_text=n not in ("Very poor", "Severe"))
                                                 for hi, n, c in ui.AQI_BANDS) + "</div>")
 
 
 # ====================================================================== 5. Risk & Actions
-def tab_risk(ctx):
-    rain, dur = ss.get("flood_rain", 150), ss.get("flood_dur", 24)
-    ui.section("What to fix first", f"Bengaluru assets ranked by flood chance for {rain} mm in {dur} h "
-                                    "(set on the City Flood Twin tab).")
-    if ui.guard("Bengaluru land layers", city_layers) is None or ui.guard("Drainage preparation", city_hydro) is None:
+ASSET_COLS = {
+    "name": st.column_config.TextColumn("Asset"), "type": st.column_config.TextColumn("Type"),
+    "prob": st.column_config.ProgressColumn("Flood chance", min_value=0.0, max_value=1.0, format="percent"),
+    "depth_m": st.column_config.TextColumn("Depth"),
+    "severity": st.column_config.TextColumn("Severity"), "action": st.column_config.TextColumn("Action", width="large")}
+
+
+def assets_view(df):
+    return df.assign(name=df["name"].fillna("Unnamed"), type=df["type"].astype(str).str.capitalize(),
+                     depth_m=df["depth_m"].map(lambda d: ui.depth_text(d) if np.isfinite(d) else "–"),
+                     severity=df["severity"].astype(str).str.capitalize(),
+                     action=df["action"].map(lambda a: ACTION_EN.get(a, a)))
+
+
+def tab_risk():
+    req = ss.get("flood_req")
+    ui.intro(f"What to protect first: Bengaluru hospitals, schools, underpasses and substations ranked by flood "
+             f"chance for {flood_case_label(req)}. Change the storm on the City Flood Twin tab.")
+    if ui.guard("Bengaluru land layers", city_layers) is None:
         return
-    df = ui.guard("Assets at risk", flood_assets, rain, dur)
+    df = ui.guard("Assets at risk", flood_assets, *(req or (None, None)))
     if df is None:
         return
     if not len(df):
         st.info("No mapped asset sits in a flooded cell for this storm.")
         return
-    # severity comes from twin.risk.severity (high ≥ 0.7, medium ≥ 0.4)
-    tones = {"high": ("High", ui.DANGER), "medium": ("Medium", ui.SAFFRON), "low": ("Low", ui.CYAN)}
-    deepest = df.loc[df["depth_m"].idxmax()] if df["depth_m"].notna().any() else None
+    raw, df = df, assets_view(df)
+    tones = {"High": ui.DANGER, "Medium": ui.SAFFRON, "Low": ui.CYAN}
     ui.kpi_row([
-        dict(label="Assets in flood cells", value=f"{len(df):,}", sub="Mapped from OSM and BBMP"),
-        dict(label="High severity", value=str(int((df["severity"] == "high").sum())), sub="Chance ≥ 70%", tone="danger"),
-        dict(label="Medium severity", value=str(int((df["severity"] == "medium").sum())), sub="Chance 40–70%",
+        dict(label="Assets with some flood chance", value=f"{int((df['prob'] > 0).sum()):,}",
+             sub=f"Of {len(df):,} mapped (OpenStreetMap, BBMP)"),
+        dict(label="High severity", value=f"{int((df['severity'] == 'High').sum()):,}", sub="Flood chance ≥ 70 %",
+             tone="danger"),
+        dict(label="Medium severity", value=f"{int((df['severity'] == 'Medium').sum()):,}", sub="Flood chance 40–70 %",
              tone="saffron"),
-        dict(label="Deepest at an asset", value=fmt(deepest["depth_m"], 2) if deepest is not None else "–", unit="m",
-             sub=str(deepest["name"] or "Unnamed") if deepest is not None else ""),
     ])
-    st.write("")
+    ui.section("Top 10", "Highest flood chance first, then deepest water.")
     top = df.head(10)
-    ui.asset_cards([dict(rank=i + 1, name=r["name"] or "Unnamed", type=r["type"], prob=float(r["prob"]),
-                         depth_m=float(r["depth_m"]) if np.isfinite(r["depth_m"]) else 0.0, action=r["action"],
-                         severity=tones.get(r["severity"], tones["low"])[0],
-                         color=tones.get(r["severity"], tones["low"])[1]) for i, r in top.iterrows()])
-    ui.section("All assets", "")
-    st.dataframe(df, hide_index=True, width="stretch", column_config={
-        "prob": st.column_config.ProgressColumn("Flood chance", min_value=0.0, max_value=1.0, format="percent"),
-        "depth_m": st.column_config.NumberColumn("Depth (m)", format="%.2f"),
-        "severity": st.column_config.TextColumn("Severity"), "action": st.column_config.TextColumn("Action", width="large")})
-    st.download_button("Download CSV", df.to_csv(index=False).encode(), f"blr_assets_at_risk_{rain}mm_{dur}h.csv",
-                       "text/csv")
+    ui.asset_cards([dict(rank=i + 1, name=r["name"], type=r["type"], prob=float(r["prob"]),
+                         depth_m=float(raw.loc[r.name, "depth_m"]) if np.isfinite(raw.loc[r.name, "depth_m"]) else 0.0,
+                         action=r["action"],
+                         severity=r["severity"], color=tones.get(r["severity"], ui.CYAN))
+                    for i, (_, r) in enumerate(top.iterrows())])
+    ui.section(f"All {len(df):,} mapped assets", "")
+    st.dataframe(df, hide_index=True, width="stretch", column_config=ASSET_COLS, height=420)
+    tag = "2022-09-05_storm" if req is None else f"{req[0]:g}mm_{req[1]:g}h"
+    st.download_button("Download as CSV", df.to_csv(index=False).encode(), f"bengaluru_assets_at_risk_{tag}.csv",
+                       "text/csv", icon=":material/download:")
 
 
 # ====================================================================== 6. Hindcasts
 EVENT_TEXT = {
-    "blr_flood_2022": ("Bengaluru floods", "Do the twin's hotspots match the places BBMP reported flooded?"),
-    "delhi_smog_2024": ("Delhi smog", "Do crop fires in Punjab plus the wind explain the PM2.5 spike at CPCB stations?"),
-    "uk_fire_2024": ("Uttarakhand forest fires", "Does the smoke path match station PM2.5 downwind?"),
+    "delhi_smog_2024": ("Delhi smog, Oct–Nov 2024",
+                        "Do Punjab crop fires plus ERA5 winds explain the PM2.5 at CPCB stations?"),
+    "uk_fire_2024": ("Uttarakhand forest fires, Apr–May 2024", "Does the smoke path match station PM2.5 downwind?"),
 }
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=120)
 def hindcast_csv(key: str):
-    return pd.read_csv(C.need(C.OUTPUTS / f"hindcast_{key}.csv",
-                              "Write it from a hindcast run of this event: columns time, observed, model "
-                              "(PM2.5 µg/m³ at the station)."), parse_dates=["time"])
+    df = pd.read_csv(C.need(C.OUTPUTS / f"hindcast_{key}.csv",
+                            "Run: .venv/bin/python scripts/run_hindcast_smoke.py --event " + key), parse_dates=["time"])
+    if df.empty:
+        raise FileNotFoundError(f"{C.OUTPUTS / f'hindcast_{key}.csv'} has no rows yet (hindcast still running).")
+    return df
+
+
+@st.cache_data(ttl=3600)
+def bbmp_spots():
+    import geopandas as gpd
+    names = {"flood_prone": "Flood-prone location", "flood_vulnerable": "Flood-vulnerable point",
+             "low_lying": "Low-lying area"}
+    frames = []
+    for kind, f in BBMP_SPOTS.items():
+        g = gpd.read_file(C.need(C.RAW / "opencity" / f, "Download OpenCity BBMP flood maps (DATA_SOURCES.md §3)."))
+        c = g.to_crs("EPSG:4326").geometry.force_2d().representative_point()
+        frames.append(pd.DataFrame({"lon": c.x, "lat": c.y, "kind": kind,
+                                    "label": [f"BBMP: {names[kind]}" + (f" ({n})" if n else "")
+                                              for n in g.get("Name", pd.Series([""] * len(g))).fillna("")]}))
+    return pd.concat(frames, ignore_index=True)
 
 
 @st.cache_data(show_spinner="Re-forecasting each day of the event…")
 def blr_rain_hindcast(start: str, end: str):
+    """Observed IMD rain vs the day +1 forecast at Bengaluru, one read of the cube for the whole window."""
+    from twin.national.data import load_cube
+    s, e = pd.Timestamp(start), pd.Timestamp(end)
+    cube = load_cube().sel(time=slice(s - pd.Timedelta(days=7), e)).load()
+    model = nat_model()
     rows = []
-    for d in pd.date_range(start, end):
-        obs = float(nat_state(d.date().isoformat())["rain"].isel(time=-1)
-                    .sel(lat=BLR_CENTRE[0], lon=BLR_CENTRE[1], method="nearest"))
-        fc = lead_slice(nat_forecast((d - pd.Timedelta(days=1)).date().isoformat())["rain"], 1)
-        mem = fc.sel(lat=BLR_CENTRE[0], lon=BLR_CENTRE[1], method="nearest").values
+    for d in pd.date_range(s, e):
+        obs = float(cube["rain"].sel(time=d).sel(lat=BLR_CENTRE[0], lon=BLR_CENTRE[1], method="nearest"))
+        state = cube.sel(time=slice(d - pd.Timedelta(days=7), d - pd.Timedelta(days=1)))
+        mem = lead_slice(model.forecast(state, days=1, members=10)["rain"], 1) \
+            .sel(lat=BLR_CENTRE[0], lon=BLR_CENTRE[1], method="nearest").values
         rows.append({"time": d, "observed": obs, "model": float(np.mean(mem)), "lo": float(np.min(mem)),
                      "hi": float(np.max(mem))})
     return pd.DataFrame(rows)
 
 
-@st.cache_data(ttl=300)
-def blr_flood_spots():
-    import geopandas as gpd
-    files = [f for f in C.need(C.RAW / "opencity", "Download BBMP flood-vulnerable spots from data.opencity.in "
-                                                  "(DATA_SOURCES.md).").rglob("*")
-             if "flood" in f.name.lower() and f.suffix.lower() in (".geojson", ".gpkg", ".shp", ".kml")]
-    if not files:
-        raise FileNotFoundError(f"Missing {C.RAW / 'opencity'}/*flood*.geojson. Save the BBMP flood-spot layer there.")
-    return pd.concat([gpd.read_file(f) for f in files], ignore_index=True)
-
-
-def tab_hindcasts(ctx):
-    import plotly.graph_objects as go
-    for key, ev in C.EVENTS.items():
-        title, question = EVENT_TEXT.get(key, (key, ""))
-        ui.section(f"{title}, {pd.Timestamp(ev['start']):%d %b} to {pd.Timestamp(ev['end']):%d %b %Y}", question)
-        if key == "blr_flood_2022":
-            hindcast_blr(ev)
-            continue
-        df = ui.guard(f"{title} station series", hindcast_csv, key)
+def tab_hindcasts():
+    ui.intro("Would the twin have seen it coming? Past events replayed with real data and checked against what "
+             "was actually reported.")
+    hindcast_blr()
+    for key, (title, question) in EVENT_TEXT.items():
+        ui.section(title, question)
+        df = ui.guard(f"{title} station series", hindcast_csv, key,
+                      calm="This comparison is being computed. Reload the page in a few minutes.")
         if df is None:
             continue
-        if "city" in df:  # one CPCB city per view
-            city = st.radio("Station city", sorted(df["city"].unique()), horizontal=True, key=f"hc_city_{key}")
-            df = df[df["city"] == city]
-        from twin.hindcast import series_skill
-        s = series_skill(df.set_index("time")["model"], df.set_index("time")["observed"])
-        ui.kpi_row([dict(label="Mean error", value=fmt(s["mae"], 0), unit="µg/m³", sub=f"{s['n']} hours"),
-                    dict(label="Bias", value=fmt(s["bias"], 0), unit="µg/m³", sub="Model minus observed"),
-                    dict(label="Correlation", value=fmt(s["r"], 2), sub="Pearson r", tone="saffron"),
-                    dict(label="Peak timing", value=fmt(s["peak_lag_h"], 0), unit="h", sub="Model peak minus observed")])
-        fig = go.Figure([go.Scatter(x=df["time"], y=df["observed"], name="Observed (CPCB)", line=dict(color=ui.INK)),
-                         go.Scatter(x=df["time"], y=df["model"], name="Twin", line=dict(color=ui.SAFFRON))])
-        chart(ui.style(fig, 320), f"hc_{key}")
+        hindcast_series(key, df)
 
 
-def hindcast_blr(ev):
+def hindcast_series(key, df):
     import plotly.graph_objects as go
-    rain = ui.guard("IMD rain vs forecast at Bengaluru", blr_rain_hindcast, ev["start"], ev["end"])
-    if rain is None:
+    cities = sorted(df["city"].dropna().unique()) if "city" in df else []
+    if len(cities) > 1:  # one city per view
+        city = st.radio("City", cities, horizontal=True, key=f"hc_city_{key}",
+                        format_func=lambda c: str(c).replace("_", " ").title())
+        df = df[df["city"] == city]
+    from twin.hindcast import series_skill
+    s = series_skill(df.set_index("time")["model"], df.set_index("time")["observed"])
+    ui.kpi_row([dict(label="Typical error", value=fmt(s["mae"], 0), unit="µg/m³", sub=f"Mean absolute, {s['n']:,} hours"),
+                dict(label="Bias", value=fmt(s["bias"], 0), unit="µg/m³", sub="Model minus observed"),
+                dict(label="Correlation", value=fmt(s["r"], 2), sub="1 = rises and falls together", tone="saffron"),
+                dict(label="Peak timing", value=fmt(s["peak_lag_h"], 0), unit="h", sub="Model peak minus observed")])
+    traces = [go.Scatter(x=df["time"], y=df["observed"], name="Observed (CPCB)", line=dict(color=ui.INK, width=1.2)),
+              go.Scatter(x=df["time"], y=df["model"], name="Twin: background + fire smoke",
+                         line=dict(color=ui.SAFFRON, width=1.5))]
+    if "fire_increment" in df:
+        traces.append(go.Scatter(x=df["time"], y=df["fire_increment"], name="Fire smoke alone",
+                                 line=dict(color=ui.DANGER, width=1, dash="dot")))
+    fig = go.Figure(traces)
+    fig.update_yaxes(title="PM2.5 (µg/m³)")
+    fig.update_layout(legend=dict(orientation="h", y=1.08))
+    chart(ui.style(fig, 340), f"hc_{key}")
+
+
+def hindcast_blr():
+    ui.section("Bengaluru floods, 5 Sept 2022",
+               "The real overnight IMD rain drove the flood model. Did it flood where BBMP reported flooding?")
+    ev = ui.guard("Bengaluru flood hindcast", event_summary)
+    if ev is None:
         return
-    fig = go.Figure([
-        go.Bar(x=rain["time"], y=rain["observed"], name="Observed (IMD)", marker_color="#2F7BD9"),
-        go.Scatter(x=rain["time"], y=rain["model"], name="Day +1 forecast", mode="lines+markers",
-                   line=dict(color=ui.SAFFRON),
-                   error_y=dict(type="data", symmetric=False, array=rain["hi"] - rain["model"],
-                                arrayminus=rain["model"] - rain["lo"], color="rgba(246,166,35,.45)")),
+    a = ev["all"]
+    lift = a["pod"] / ev["chance_level"] if ev.get("chance_level") else np.nan
+    ui.kpi_row([
+        dict(label="Reported flood spots caught", value=f"{a['hit']:,} / {a['n']:,}",
+             sub=f"Model water > 0.3 m within {ev['radius_m']:.0f} m"),
+        dict(label="Detection rate", value=fmt(100 * a["pod"], 0), unit="%", sub="Share of reported spots caught",
+             tone="saffron"),
+        dict(label="Expected by chance", value=fmt(100 * ev["chance_level"], 0), unit="%",
+             sub=f"Same flooded area placed at random: model is {fmt(lift, 1)}× better", tone="cyan"),
+        dict(label="Modelled flooded area", value=fmt(ev["flooded_ha_bbmp"], 0), unit="ha", sub="Inside BBMP limits"),
     ])
-    fig.update_yaxes(title="mm/day")
-    chart(ui.style(fig, 320), "hc_blr_rain")
-    peak = rain.loc[rain["observed"].idxmax()]
-    st.caption(f"Peak IMD day: {peak['time']:%d %b} with {peak['observed']:.0f} mm. "
-               "Below, that day's rain drives the flood engine and is checked against reported flood spots.")
-    if ui.guard("Bengaluru land layers", city_layers) is None or ui.guard("Drainage preparation", city_hydro) is None:
-        return
-    spots = ui.guard("BBMP flood spots", blr_flood_spots)
-    if spots is None:
-        return
-    from twin.hindcast import flood_skill
-    _, depth = flood_ensemble(float(peak["observed"]), 24.0)
-    s = flood_skill(depth, city_layers(), spots)
-    ui.kpi_row([dict(label="Reported spots caught", value=f"{s['n_hit']} / {s['n_observed']}",
-                     sub="Model water > 0.3 m within 250 m"),
-                dict(label="Detection rate", value=fmt(100 * s["pod"], 0), unit="%", sub="Probability of detection",
-                     tone="saffron"),
-                dict(label="Modelled flooded area", value=fmt(s["flooded_ha"], 0), unit="ha",
-                     sub=f"{fmt(100 * s['flooded_frac'], 1)}% of the city grid")])
-
-
-# ====================================================================== about
-def about():
-    with st.expander("About this twin and its honest limits"):
-        ui.md("""<ul class="ict-limits">
-<li>These are <b>screening models</b>, not full physics. Flood = SCS curve-number runoff, drain capacity and
-height above nearest drainage, not a 2-D hydraulic model. Smoke = particles in a uniform wind with a well-mixed
-boundary layer, not WRF-Chem. Heat = land-cover-based surface temperature change.</li>
-<li>Small land changes (a lake, a building, a drain) do not change rainfall or temperature here. The twin says so
-and shows the impact on flooding, heat and greenness instead.</li>
-<li>Flood probability comes from perturbing rain amount (±20 %) and duration (±25 %), 30 runs.</li>
-<li>Smoke maps show PM2.5 added by the fires only, not total air quality.</li>
-<li>Rough constants (fuel loads, emission factors, dispersion, heat coefficients) are flagged in code and are
-calibrated against CPCB and MODIS where data exists.</li>
-<li>Nothing on this page is synthetic. A panel without data says what to download instead of drawing something.</li>
-<li><b>Data:</b> IMD gridded rain and temperature, NASA IMERG, ERA5 wind and mixing height, Copernicus DEM,
-ESA WorldCover, OpenStreetMap, BBMP / OpenCity layers, NASA FIRMS fire points, CPCB / OpenAQ PM2.5,
-MODIS land surface temperature and NDVI.</li></ul>""")
+    st.write("")
+    c1, c2 = st.columns([1.8, 1.2])
+    with c1:
+        layers = ui.guard("Bengaluru land layers", city_layers, calm="")
+        out = ui.guard("Flood result", flood_result, None, None, calm="") if layers is not None else None
+        spots = ui.guard("BBMP flood spots", bbmp_spots, calm="")
+        if out is not None:
+            if spots is not None:
+                colors = {"flood_prone": [255, 90, 95, 230], "flood_vulnerable": [246, 166, 35, 230],
+                          "low_lying": [231, 238, 248, 220]}
+                spots = spots.assign(c=spots["kind"].map(colors))
+            st.pydeck_chart(flood_deck(out[0], layers, ui.FLOOD, 1.0, 0.05, spots=spots), height=460)
+            st.caption("Blue: modelled flood chance. Dots: BBMP-reported spots — red flood-prone, orange "
+                       "flood-vulnerable, white low-lying. Basemap © CARTO, © OpenStreetMap contributors.")
+    with c2:
+        names = {"flood_prone": "Flood-prone", "flood_vulnerable": "Flood-vulnerable", "low_lying": "Low-lying"}
+        st.dataframe(pd.DataFrame([{"BBMP list": names[k], "Spots": ev[k]["n"], "Caught": ev[k]["hit"],
+                                    "Rate": f"{100 * ev[k]['pod']:.0f} %"} for k in names if k in ev]),
+                     hide_index=True, width="stretch")
+        st.caption(f"IMD rain: {fmt(ev['imd_rain_city_mean_mm'], 0)} mm city average, up to "
+                   f"{fmt(ev['imd_rain_city_max_mm'], 0)} mm, over about {ev['duration_h']:g} h. "
+                   "A screening model catching about a third of reported spots, twice the chance rate, shows "
+                   "where to look first, not every flooded street.")
+    if (C.MODELS / "unet.pt").exists():
+        with st.expander("Did the national AI forecast see the rain coming? (re-forecasts 17 days, a few seconds)"):
+            if st.button("Run re-forecast", key="hc_rain_go") or ss.get("hc_rain_done"):
+                ss.hc_rain_done = True
+                ev2 = C.EVENTS["blr_flood_2022"]
+                rain = ui.guard("IMD rain vs forecast at Bengaluru", blr_rain_hindcast, ev2["start"], ev2["end"])
+                if rain is not None:
+                    import plotly.graph_objects as go
+                    fig = go.Figure([
+                        go.Bar(x=rain["time"], y=rain["observed"], name="Observed (IMD)", marker_color="#2F7BD9"),
+                        go.Scatter(x=rain["time"], y=rain["model"], name="Forecast one day ahead", mode="lines+markers",
+                                   line=dict(color=ui.SAFFRON),
+                                   error_y=dict(type="data", symmetric=False, array=rain["hi"] - rain["model"],
+                                                arrayminus=rain["model"] - rain["lo"], color="rgba(246,166,35,.45)")),
+                    ])
+                    fig.update_yaxes(title="Rain at Bengaluru (mm/day)")
+                    fig.update_layout(legend=dict(orientation="h", y=1.1))
+                    chart(ui.style(fig, 320), "hc_blr_rain")
+                    st.caption("Bars: what fell (IMD grid cell over central Bengaluru). Line: the forecast made the day "
+                               "before; whiskers: lowest and highest of 10 runs.")
 
 
 # ====================================================================== main
+TABS = {"National Twin": tab_national, "City Flood Twin": tab_city_flood, "Decision Lab": tab_decision_lab,
+        "Smoke & Fire": tab_smoke, "Risk & Actions": tab_risk, "Hindcasts": tab_hindcasts}
+
+
 def main():
-    ui.hero(status_lights())
-    ctx = sidebar()
-    tabs = st.tabs(["National Twin", "City Flood Twin", "Decision Lab", "Smoke & Fire", "Risk & Actions", "Hindcasts"])
-    for tab, fn in zip(tabs, (tab_national, tab_city_flood, tab_decision_lab, tab_smoke, tab_risk, tab_hindcasts)):
+    dev = sidebar()
+    ui.hero(status_lights() if dev else None)
+    # on_change="rerun": only the open tab runs, so a slow tab never blocks the others
+    tabs = st.tabs(list(TABS), key="main_tab", on_change="rerun")
+    for tab, (name, fn) in zip(tabs, TABS.items()):
+        if tab.open is False:
+            continue
         with tab:
-            ui.guard(fn.__name__.removeprefix("tab_").replace("_", " "), fn, ctx)
-    about()
+            ui.guard(name, fn, calm="This view is unavailable right now.")
 
 
 main()

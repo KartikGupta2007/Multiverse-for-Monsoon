@@ -88,7 +88,7 @@ CSS = f"""
 }}
 [data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stSidebar"] {{ background: #070E1B; border-right: 1px solid var(--line); }}
-.block-container {{ padding-top: 2.2rem; max-width: 1500px; }}
+.block-container {{ padding-top: 1.6rem; max-width: 1500px; }}
 h1, h2, h3, h4 {{ font-family: {FONT}; letter-spacing: -.01em; }}
 p, li, label {{ font-size: 15px; }}
 :focus-visible {{ outline: 2px solid var(--saffron) !important; outline-offset: 2px; }}
@@ -102,9 +102,9 @@ p, li, label {{ font-size: 15px; }}
 
 /* hero */
 .ict-hero {{ position: relative; display: flex; justify-content: space-between; gap: 32px;
-  align-items: flex-end; flex-wrap: wrap; padding: 8px 0 22px; margin-bottom: 6px;
+  align-items: flex-end; flex-wrap: wrap; padding: 0 0 16px; margin-bottom: 6px;
   border-bottom: 1px solid var(--line); }}
-.ict-hero h1 {{ font-size: clamp(30px, 4vw, 46px); font-weight: 600; margin: 0; line-height: 1.05; }}
+.ict-hero h1 {{ font-size: clamp(28px, 3.2vw, 40px); font-weight: 600; margin: 0; line-height: 1.05; }}
 .ict-hero p {{ color: var(--muted); margin: 10px 0 0; max-width: 52ch; font-size: 15.5px; line-height: 1.55; }}
 .ict-orbit {{ position: absolute; left: -36px; top: -28px; width: 300px; height: 120px; pointer-events: none; opacity: .9; }}
 .ict-orbit .sat {{ offset-path: path('M 10 60 A 140 44 -8 1 1 290 60 A 140 44 -8 1 1 10 60'); animation: ict-orbit 14s linear 1 forwards; }}
@@ -143,6 +143,9 @@ p, li, label {{ font-size: 15px; }}
 .ict-empty code, .ict-code {{ font-family: {MONO}; font-size: 12.5px; background: #0E1A2F; color: {CYAN};
   border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; word-break: break-all; }}
 .ict-empty.bug {{ border-color: rgba(255,90,95,.5); }}
+.ict-empty.calm {{ border-style: solid; border-color: var(--line); padding: 14px 18px; align-items: center; }}
+.ict-empty.calm p {{ margin: 0; }}
+.ict-intro {{ color: var(--muted); font-size: 15px; margin: 2px 0 14px; max-width: 95ch; line-height: 1.55; }}
 
 /* chips, pills, notes */
 .ict-chips {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }}
@@ -165,7 +168,8 @@ p, li, label {{ font-size: 15px; }}
 .ict-bar i {{ display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, {CYAN}, #2B3FD6); }}
 .ict-asset .nums {{ font-family: {MONO}; font-size: 13px; color: var(--ink); }}
 .ict-asset .act {{ font-size: 13.5px; margin-top: 8px; color: var(--ink); }}
-.ict-limits li {{ color: var(--muted); font-size: 14px; margin-bottom: 4px; }}
+.ict-limits {{ padding-left: 1.1em; }}
+.ict-limits li {{ color: var(--muted); font-size: 13px; line-height: 1.45; margin-bottom: 6px; }}
 </style>
 """
 
@@ -179,12 +183,12 @@ def md(markup: str) -> None:
 
 
 # ---------------------------------------------------------------- layout pieces
-def hero(lights: list[tuple[str, str, bool]]) -> None:
-    """Title + live subsystem status. lights = [(name, detail, ready)]."""
+def hero(lights: list[tuple[str, str, bool]] | None = None) -> None:
+    """Title; with lights = [(name, detail, ready)] (developer mode) also the subsystem status strip."""
     dots = "".join(
         f'<div class="ict-light"><span class="ict-dot {"on" if ok else "off"}" aria-hidden="true"></span>'
         f'<span><b>{html.escape(n)}</b> {html.escape(d)}</span></div>'
-        for n, d, ok in lights
+        for n, d, ok in lights or []
     )
     orbit = (
         '<svg class="ict-orbit" viewBox="0 0 300 120" aria-hidden="true">'
@@ -196,8 +200,14 @@ def hero(lights: list[tuple[str, str, bool]]) -> None:
         f'<div class="ict-hero">{orbit}<div><h1>India Climate Twin</h1>'
         "<p>A digital twin of India's weather and what it does on the ground. Forecast the next three days, "
         "correct the forecast with new observations, and test a decision before anyone builds, burns or drains.</p></div>"
-        f'<div class="ict-status" role="list" aria-label="Subsystem status">{dots}</div></div>'
+        + (f'<div class="ict-status" role="list" aria-label="Subsystem status">{dots}</div>' if lights else "")
+        + "</div>"
     )
+
+
+def intro(text: str) -> None:
+    """One plain-language line at the top of a tab."""
+    md(f'<p class="ict-intro">{html.escape(text)}</p>')
 
 
 def section(title: str, caption: str = "") -> None:
@@ -239,6 +249,12 @@ def rejected(items: list[tuple[dict, str]], describe) -> None:
                 for e, r in items))
 
 
+def depth_text(d: float) -> str:
+    """The flood engine ponds at most FLOODPLAIN_STAGE_M per reach, so a value at that cap means 'at least'."""
+    from twin.flood import FLOODPLAIN_STAGE_M
+    return f"{FLOODPLAIN_STAGE_M:g} m+" if d >= FLOODPLAIN_STAGE_M - 1e-3 else f"{d:.2f} m"
+
+
 def asset_cards(rows: list[dict]) -> None:
     """rows: dicts with rank, name, type, prob, depth_m, action, severity, color."""
     cards = []
@@ -250,7 +266,7 @@ def asset_cards(rows: list[dict]) -> None:
             f'<div class="type">{html.escape(str(r["type"]))}</div>'
             f'<div class="ict-bar" role="img" aria-label="Flood probability {r["prob"]:.0%}">'
             f'<i style="width:{max(0, min(1, r["prob"])) * 100:.0f}%"></i></div>'
-            f'<div class="nums">{r["prob"]:.0%} chance, {r["depth_m"]:.2f} m deep</div>'
+            f'<div class="nums">{r["prob"]:.0%} chance, {depth_text(r["depth_m"])} deep</div>'
             f'<div class="act">{html.escape(str(r["action"]))}</div></div>'
         )
     md('<div class="ict-assets">' + "".join(cards) + "</div>")
@@ -258,6 +274,7 @@ def asset_cards(rows: list[dict]) -> None:
 
 # ---------------------------------------------------------------- empty states
 MISSING = (ImportError, FileNotFoundError, RuntimeError, NotImplementedError)
+DEV = False  # app.py sets this from the sidebar "Developer details" toggle
 
 _RADAR = (
     '<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">'
@@ -303,14 +320,25 @@ def bug_state(title: str, err: BaseException) -> None:
         f"<p>at {html.escape(where)}. Check the call against CONTRACT.md.</p></div></div>")
 
 
-def guard(title: str, fn, *args, hint: str = "", **kwargs):
-    """Run fn; on missing data/module render an empty state and return None."""
+def pending(text: str = "This view is being prepared.") -> None:
+    """Calm placeholder for end users: no paths, no commands."""
+    md(f'<div class="ict-empty calm" role="status">{_RADAR}<div><p>{html.escape(text)}</p></div></div>')
+
+
+def guard(title: str, fn, *args, hint: str = "", calm: str = "This view is being prepared.", **kwargs):
+    """Run fn; on failure show a calm placeholder (or full details in developer mode) and return None.
+
+    calm="" hides the panel entirely for end users.
+    """
     try:
         return fn(*args, **kwargs)
-    except MISSING as e:
-        empty_state(title, e, hint)
     except Exception as e:  # noqa: BLE001 - one broken panel must not take the whole demo down
-        bug_state(title, e)
+        if not isinstance(e, MISSING):
+            traceback.print_exc()  # the team still sees real bugs in the terminal
+        if DEV:
+            (empty_state if isinstance(e, MISSING) else bug_state)(title, e, *([hint] if isinstance(e, MISSING) else []))
+        elif calm:
+            pending(calm)
     return None
 
 
@@ -357,12 +385,13 @@ def map_fig(z, lon=None, lat=None, scale=RAIN, unit: str = "", title: str = "",
     z = np.asarray(z, dtype=float)
     fig = go.Figure(go.Heatmap(
         z=z, x=lon, y=lat, colorscale=scale, zmin=zmin, zmax=zmax, zmid=zmid,
-        colorbar=dict(title=dict(text=unit, side="right"), thickness=10, outlinewidth=0, len=0.85),
+        colorbar=dict(title=dict(text=unit, side="top"), thickness=10, outlinewidth=0, len=0.85, x=1.04),
         hovertemplate="%{y:.2f}°N, %{x:.2f}°E<br>%{z:.2f} " + unit + "<extra></extra>",
         hoverongaps=False,
     ))
-    fig.update_yaxes(scaleanchor="x", scaleratio=1, showgrid=False, ticksuffix="°N")
-    fig.update_xaxes(showgrid=False, ticksuffix="°E")
+    # constrain="domain": keep the lon/lat aspect by shrinking the plot, not by padding empty degrees
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, showgrid=False, ticksuffix="°N", constrain="domain")
+    fig.update_xaxes(showgrid=False, ticksuffix="°E", constrain="domain")
     if bbox:
         fig.update_xaxes(range=[bbox[0], bbox[2]])
         fig.update_yaxes(range=[bbox[1], bbox[3]])
