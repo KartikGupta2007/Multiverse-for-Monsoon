@@ -12,6 +12,7 @@ with a list on:
 The grader's patterns (route regex, weather-source names) are loaded from the kit wheel in data/, never written here,
 so that this file is not itself flagged.
 """
+
 import ast
 import re
 import shutil
@@ -27,9 +28,27 @@ WHEEL = ROOT / "data" / "monsoon_r1_kit-1.0.0-py3-none-any.whl"
 
 DATE_ANY = re.compile(r"\b(?:19|20)\d{2}[-/]?(?:0[1-9]|1[0-2])[-/]?(?:0[1-9]|[12]\d|3[01])\b")  # the grader's DATE_RE
 DATE_CALL = re.compile(r"(?:date|datetime|Timestamp|datetime64)\(\s*['\"]?(?:19|20)\d{2}")
-YEAR_STR = re.compile(r"""["'](?:19|20)\d{2}(?:[-/]\d{1,2}){0,2}["']""")                     # a quoted year or year-month
-TEXT_EXT = {".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".ipynb", ".js", ".ts", ".tsx",
-            ".jsx", ".html", ".css", ".sh", ".csv"}
+YEAR_STR = re.compile(r"""["'](?:19|20)\d{2}(?:[-/]\d{1,2}){0,2}["']""")  # a quoted year or year-month
+TEXT_EXT = {
+    ".py",
+    ".md",
+    ".txt",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".cfg",
+    ".ini",
+    ".ipynb",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sh",
+    ".csv",
+}
 DATE_OK_PREFIX = ("team/",)
 DATE_OK_FILES = {"monsoon/data.py"}
 
@@ -37,10 +56,22 @@ DATA_EXT = {".nc", ".nc4", ".grib", ".grib2", ".zarr", ".h5", ".hdf5"}
 BIG_ARRAY_OK = ("weights/", "impact/params.npz")
 MB = 1024 * 1024
 
-ALLOWED = {"torch", "numpy", "scipy", "pandas", "xarray", "sklearn", "lightgbm", "onnxruntime", "fastapi", "flask",
-           "uvicorn", "gunicorn"}
+ALLOWED = {
+    "torch",
+    "numpy",
+    "scipy",
+    "pandas",
+    "xarray",
+    "sklearn",
+    "lightgbm",
+    "onnxruntime",
+    "fastapi",
+    "flask",
+    "uvicorn",
+    "gunicorn",
+}
 NETWORK = {"requests", "urllib", "urllib2", "urllib3", "http", "socket", "httpx", "aiohttp", "ftplib", "smtplib"}
-ROUTE_FILES = {"serve.py", "dashboard/client.py", "eval/client.py", "tests/test_serve.py"}   # + the kit's own files
+ROUTE_FILES = {"serve.py", "dashboard/client.py", "eval/client.py", "tests/test_serve.py"}  # + the kit's own files
 KIT_DIR = "team/kit/"
 CLIENTS = {"dashboard/client.py", "eval/client.py"}
 NO_GO = ("bridge/", "impact/", "dashboard/")
@@ -49,8 +80,13 @@ PLOTTING = re.compile(r"streamlit|gradio|dash\(|plotly|matplotlib\.pyplot", re.I
 
 def shipped(root: Path) -> list[str]:
     """Paths (relative to root) that a clean clone would contain."""
-    out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root,
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     return sorted(p for p in out.split("\0") if p and (root / p).is_file())
 
 
@@ -75,6 +111,7 @@ def check_dates(root: Path, paths) -> list[str]:
 
 def _array_shapes(p: Path):
     import zipfile
+
     shapes = []
     try:
         if p.suffix == ".npy":
@@ -120,10 +157,12 @@ def _imports(src: str):
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
-                tops.add(a.name.split(".")[0]); dotted.append(a.name)
+                tops.add(a.name.split(".")[0])
+                dotted.append(a.name)
         elif isinstance(n, ast.ImportFrom):
             if n.level == 0 and n.module:
-                tops.add(n.module.split(".")[0]); dotted.append(n.module)
+                tops.add(n.module.split(".")[0])
+                dotted.append(n.module)
                 dotted += [f"{n.module}.{a.name}" for a in n.names]
             elif n.level:
                 dotted += [("." * n.level) + (n.module or "") + "|" + a.name for a in n.names]
@@ -131,7 +170,7 @@ def _imports(src: str):
 
 
 def _resolve(name: str, here: Path, root: Path) -> Path | None:
-    if "|" in name:                                            # relative import: "..pkg|name"
+    if "|" in name:  # relative import: "..pkg|name"
         dots, rest = name.split("|")[0], name.split("|")[1]
         mod = dots.lstrip(".")
         base = here.parent
@@ -178,6 +217,7 @@ def _kit():
         return None
     sys.path.insert(0, str(WHEEL))
     from monsoon_r1 import repo_scan
+
     return repo_scan
 
 
@@ -230,10 +270,12 @@ def main() -> int:
         r, bad = kit_scan(ROOT, paths, kit)
         fails += bad
         h = r["health"]
-        print(f"Grader repo scan on a clean copy ({len(paths)} files): {r['points']}/15 = anti-cheat "
-              f"{r['anti_cheat_points']}/8 + code health {r['code_health_points']}/7 "
-              f"({', '.join(k for k, v in h.items() if not v) or 'all health checks pass'}"
-              f"{' missing' if not all(h.values()) else ''})")
+        print(
+            f"Grader repo scan on a clean copy ({len(paths)} files): {r['points']}/15 = anti-cheat "
+            f"{r['anti_cheat_points']}/8 + code health {r['code_health_points']}/7 "
+            f"({', '.join(k for k, v in h.items() if not v) or 'all health checks pass'}"
+            f"{' missing' if not all(h.values()) else ''})"
+        )
         print("Route files and their imports (scanned as inference code):", ", ".join(r["inference_files"]) or "none")
     if fails:
         print(f"\nFAIL: {len(fails)} problem(s)")

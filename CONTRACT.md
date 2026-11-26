@@ -153,7 +153,7 @@ Forcing edit dict:
 {"target": "forcing", "var": "rain"|"tmax"|"tmin"|"rh"|"wind_speed"|"wind_dir"|"blh"|"monsoon_onset",
  "op": "set"|"add"|"mul"|"shift_days", "value": float, "where": {...optional}, "when": {"days": 3}}
 ```
-Unsupported variable → rejected with reason `"Ye twin ye model nahi karta"`.
+Unsupported variable → rejected with the reason `"This twin does not model: <name>"`.
 Land edits never change forcing (scale rule) — `run` adds a note saying so.
 
 ### `twin.hindcast`

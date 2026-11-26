@@ -4,6 +4,7 @@ Thresholds (team/DATA_REPORT.md §7): > 10 mm/day is the grader's heavy-rain eve
 mm/day are diagnostic levels; 64.5 mm/day is the IMD "heavy rain" class for a station. On a 1-degree grid a
 cell mean is far smoother than a station, so >= 64.5 mm is rare here (0.15 % of training cell-days).
 """
+
 import numpy as np
 
 from .common import TP_IDX
@@ -11,7 +12,7 @@ from .common import TP_IDX
 # rough: from DATA_REPORT.md; the 3-day level is a rough flood-watch level, calibrate against flood reports.
 RAIN = {
     "flags_mm": {"rain_gt10": 10.0, "rain_ge20": 20.0, "rain_ge50": 50.0, "rain_ge64_5": 64.5},
-    "acc3_flag_mm": 100.0,   # rough: 3-day total treated as a flood watch on a 1-degree cell
+    "acc3_flag_mm": 100.0,  # rough: 3-day total treated as a flood watch on a 1-degree cell
 }
 
 

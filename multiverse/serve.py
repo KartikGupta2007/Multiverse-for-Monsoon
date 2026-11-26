@@ -3,6 +3,7 @@
 Usage: python serve.py --port 8000
 Offline, CPU only. Reads only weights/. The model is loaded before the server starts listening.
 """
+
 import argparse
 import base64
 import binascii
@@ -15,8 +16,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from monsoon import rollout
+from monsoon.grid import NC, NLAT, NLON
 
-SHAPE_INIT, SHAPE_PERT, MAX_STEPS = (3, 6, 32, 36), (6, 32, 36), 100
+N_IN = 3  # input days, fixed by the API
+SHAPE_INIT, SHAPE_PERT, MAX_STEPS = (N_IN, NC, NLAT, NLON), (NC, NLAT, NLON), 100
 
 app = FastAPI()
 
@@ -36,7 +39,7 @@ def _array(value, shape, name):
         else:
             a = np.asarray(value, dtype=np.float32)
     except (TypeError, KeyError, binascii.Error):
-        raise ValueError(f"{name}: not a numeric nested list or b64 array")
+        raise ValueError(f"{name}: not a numeric nested list or b64 array") from None
     if a.shape != shape:
         raise ValueError(f"{name}: shape {list(a.shape)}, expected {list(shape)}")
     if not np.isfinite(a).all():
@@ -56,8 +59,12 @@ async def simulate(request: Request):
         init = _array(body.get("init_states"), SHAPE_INIT, "init_states")
         doy = _array(body.get("doy_sincos"), (2,), "doy_sincos")
         steps = body.get("steps")
-        if isinstance(steps, bool) or not isinstance(steps, (int, float)) or steps != math.floor(steps) \
-                or not 1 <= steps <= MAX_STEPS:
+        if (
+            isinstance(steps, bool)
+            or not isinstance(steps, (int, float))
+            or steps != math.floor(steps)
+            or not 1 <= steps <= MAX_STEPS
+        ):
             raise ValueError(f"steps: integer 1..{MAX_STEPS} required")
         pert = body.get("perturbation")
         pert = None if pert is None else _array(pert, SHAPE_PERT, "perturbation")

@@ -2,6 +2,7 @@
 
 Screening model (FAO-33/56 single-Kc bucket), not a crop growth simulator.
 """
+
 import numpy as np
 
 GSC = 0.0820  # MJ m-2 min-1, solar constant (FAO-56)

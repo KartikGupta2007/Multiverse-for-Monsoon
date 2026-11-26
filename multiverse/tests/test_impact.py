@@ -1,4 +1,5 @@
 """Impact formulas, each against a number worked out by hand (tiny hand-made arrays only)."""
+
 import numpy as np
 import pytest
 
@@ -24,7 +25,7 @@ def test_series_doys_wraps_year():
 
 
 def test_slot_of():
-    assert slot_of(1) == 0 and slot_of(200) == 6 and slot_of([365]).tolist() == [0]   # 200/365*12 = 6.58
+    assert slot_of(1) == 0 and slot_of(200) == 6 and slot_of([365]).tolist() == [0]  # 200/365*12 = 6.58
 
 
 # ---- heat ------------------------------------------------------------------------------------------------------
@@ -53,8 +54,12 @@ def test_heat_stress_flags_and_run_through_input_days():
     # p95 300 K everywhere, floor 298.15 K. Input t2m 301, 299, 301; rollout 302, 297
     # hot: T F T | T F -> runs 1 0 1 | 2 0
     params = {"t2m_p95": np.full((N_SLOTS, 1, 1), 300.0, np.float32)}
-    init = np.zeros((3, 6, 1, 1), np.float32); init[:, 0, 0, 0] = [301, 299, 301]; init[:, 5] = 20
-    roll = np.zeros((2, 6, 1, 1), np.float32); roll[:, 0, 0, 0] = [302, 297]; roll[:, 5] = 20
+    init = np.zeros((3, 6, 1, 1), np.float32)
+    init[:, 0, 0, 0] = [301, 299, 301]
+    init[:, 5] = 20
+    roll = np.zeros((2, 6, 1, 1), np.float32)
+    roll[:, 0, 0, 0] = [302, 297]
+    roll[:, 5] = 20
     out = heat.heat_stress(roll, init, sincos(150), params)
     assert out["heatwave"][:, 0, 0].tolist() == [True, False]
     assert out["hot_day_run"][:, 0, 0].tolist() == [2, 0]
@@ -64,9 +69,10 @@ def test_heat_stress_flags_and_run_through_input_days():
 # ---- rain ------------------------------------------------------------------------------------------------------
 def test_heavy_rain_flags_and_acc3():
     tp = [10.0, 10.5, 64.5, 0.0, 30.0]
-    roll = np.zeros((5, 6, 1, 1), np.float32); roll[:, 1, 0, 0] = tp
+    roll = np.zeros((5, 6, 1, 1), np.float32)
+    roll[:, 1, 0, 0] = tp
     out = rain.heavy_rain(roll)
-    assert out["rain_gt10"][:, 0, 0].tolist() == [False, True, True, False, True]   # strictly > 10, as the grader
+    assert out["rain_gt10"][:, 0, 0].tolist() == [False, True, True, False, True]  # strictly > 10, as the grader
     assert out["rain_ge64_5"][:, 0, 0].tolist() == [False, False, True, False, False]
     # 10 | 10+10.5 | 10+10.5+64.5 | 10.5+64.5+0 | 64.5+0+30
     assert out["acc3_mm"][:, 0, 0].tolist() == pytest.approx([10, 20.5, 85, 75, 94.5])
@@ -94,12 +100,17 @@ def test_bucket_step_stressed_and_full():
 
 
 def test_crop_water_stress_dry_spell_and_sea_nan():
-    params = {"lat": np.array([20.0], np.float32), "land": np.array([[True, False]]),
-              "soil_clim": np.full((N_SLOTS, 1, 2), 50.0, np.float32)}
-    init = np.zeros((3, 6, 1, 2), np.float32); init[:, 0] = 303.15
-    roll = np.zeros((5, 6, 1, 2), np.float32); roll[:, 0] = 303.15     # hot, no rain
+    params = {
+        "lat": np.array([20.0], np.float32),
+        "land": np.array([[True, False]]),
+        "soil_clim": np.full((N_SLOTS, 1, 2), 50.0, np.float32),
+    }
+    init = np.zeros((3, 6, 1, 2), np.float32)
+    init[:, 0] = 303.15
+    roll = np.zeros((5, 6, 1, 2), np.float32)
+    roll[:, 0] = 303.15  # hot, no rain
     out = crop.crop_water_stress(roll, init, sincos(170), params)
     s = out["stress"][:, 0, 0]
-    assert np.all((s >= 0) & (s <= 1)) and np.all(np.diff(s) > 0)          # stress rises in a dry spell
+    assert np.all((s >= 0) & (s <= 1)) and np.all(np.diff(s) > 0)  # stress rises in a dry spell
     assert np.all(np.diff(out["soil_water_mm"][:, 0, 0]) < 0)
-    assert np.isnan(out["stress"][:, 0, 1]).all()                            # sea cell
+    assert np.isnan(out["stress"][:, 0, 1]).all()  # sea cell

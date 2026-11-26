@@ -3,27 +3,33 @@
 Dashboard side only (team/CONTRACT.md 'bridge/'). Never imported by serve.py or monsoon/.
 The OI formula mirrors twin.national.assimilate.oi_points from our India Climate Twin (same hackathon).
 """
+
 from pathlib import Path
 
 import numpy as np
 
-LAT = np.arange(6.5, 37.5 + 1e-9, 1.0)
-LON = np.arange(65.5, 100.5 + 1e-9, 1.0)
-CHANNELS = ("t2m", "tp", "u10", "v10", "msl", "tcwv")
+from monsoon.grid import CHANNELS, HEAVY_RAIN_MM, LAT, LON
+
 EARTH_R_KM = 6371.0
 
 # rough: background / observation error std per channel (physical units) and correlation length; calibrate by
 # holding out cells on validation days (background = day-1 forecast, obs = analysis value).
-OI = {"sigma_b": {"t2m": 1.5, "tp": 6.0, "u10": 1.5, "v10": 1.5, "msl": 150.0, "tcwv": 4.0},
-      "sigma_o": {"t2m": 0.7, "tp": 4.0, "u10": 1.0, "v10": 1.0, "msl": 80.0, "tcwv": 2.0},
-      "L_km": 300.0}
+OI = {
+    "sigma_b": {"t2m": 1.5, "tp": 6.0, "u10": 1.5, "v10": 1.5, "msl": 150.0, "tcwv": 4.0},
+    "sigma_o": {"t2m": 0.7, "tp": 4.0, "u10": 1.0, "v10": 1.0, "msl": 80.0, "tcwv": 2.0},
+    "L_km": 300.0,
+}
 # rough: initial-condition perturbation size = this fraction of each channel's typical day-to-day change,
 # smoothed over ~3 cells; calibrate so ensemble spread at day 1 matches day-1 RMSE on validation.
 # Chance calibration (reliability mapping), fitted on validation year 2018 and checked on 2019: the raw 10-member
 # share overstates high chances (raw 0.95 came true 54 %). On 2019 it raised the Brier skill for tp > 10 mm from 0.08
 # to 0.31. levels = raw share, observed = observed frequency (monotone).
-CHANCE_CAL = {"tp>10mm": ([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-                          [0.027, 0.184, 0.232, 0.258, 0.277, 0.307, 0.333, 0.357, 0.372, 0.422, 0.602])}
+CHANCE_CAL = {
+    "tp>10mm": (
+        [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+        [0.027, 0.184, 0.232, 0.258, 0.277, 0.307, 0.333, 0.357, 0.372, 0.422, 0.602],
+    )
+}
 ENS = {"amp": {"t2m": 0.5, "tp": 1.5, "u10": 0.8, "v10": 0.8, "msl": 60.0, "tcwv": 1.5}, "smooth_cells": 3}
 
 
@@ -39,9 +45,9 @@ def oi_field(xb: np.ndarray, obs_lat, obs_lon, obs_val, sigma_b: float, sigma_o:
     i = np.abs(LAT[None] - la[:, None]).argmin(1)
     j = np.abs(LON[None] - lo[:, None]).argmin(1)
     d = y - xb[i, j]
-    cov = lambda dist: sigma_b ** 2 * np.exp(-0.5 * (dist / L_km) ** 2)  # noqa: E731
+    cov = lambda dist: sigma_b**2 * np.exp(-0.5 * (dist / L_km) ** 2)  # noqa: E731
     b_oo = cov(haversine_km(lo[:, None], la[:, None], lo[None], la[None]))
-    w = np.linalg.solve(b_oo + sigma_o ** 2 * np.eye(len(d)), d)
+    w = np.linalg.solve(b_oo + sigma_o**2 * np.eye(len(d)), d)
     glon, glat = np.meshgrid(LON, LAT)
     b_go = cov(haversine_km(glon.ravel()[:, None], glat.ravel()[:, None], lo[None], la[None]))
     return xb + (b_go @ w).reshape(xb.shape)
@@ -57,9 +63,15 @@ def assimilate(init_states: np.ndarray, obs: list[dict], params: dict = OI) -> n
         o = [ob for ob in obs if ob["channel"] == name]
         if not o:
             continue
-        out[-1, c] = oi_field(out[-1, c].astype(np.float64), [ob["lat"] for ob in o], [ob["lon"] for ob in o],
-                              [ob["value"] for ob in o], params["sigma_b"][name], params["sigma_o"][name],
-                              params["L_km"])
+        out[-1, c] = oi_field(
+            out[-1, c].astype(np.float64),
+            [ob["lat"] for ob in o],
+            [ob["lon"] for ob in o],
+            [ob["value"] for ob in o],
+            params["sigma_b"][name],
+            params["sigma_o"][name],
+            params["L_km"],
+        )
     out[-1, 1] = np.maximum(out[-1, 1], 0.0)
     return out
 
@@ -73,15 +85,25 @@ def _smooth_noise(rng: np.random.Generator, cells: int) -> np.ndarray:
     return z / z.std()
 
 
-def ensemble(simulate, init_states, doy_sincos, steps: int, n: int = 10, seed: int = 0,
-             thresholds: dict | None = None, params: dict = ENS) -> dict:
-    """Initial-condition ensemble through the twin. `simulate` is the dashboard's HTTP client function (dashboard/client.py).
+def ensemble(
+    simulate,
+    init_states,
+    doy_sincos,
+    steps: int,
+    n: int = 10,
+    seed: int = 0,
+    thresholds: dict | None = None,
+    params: dict = ENS,
+) -> dict:
+    """Initial-condition ensemble through the twin.
+
+    `simulate` is the dashboard's HTTP client function (dashboard/client.py).
 
     Member 0 is the unperturbed run. Returns {"members": [n, steps, 6, 32, 36], "mean", "spread",
     "chance": {name: [steps, 32, 36] calibrated chance (CHANCE_CAL; raw share where no calibration)},
     "chance_raw": the raw share of members}. Deterministic for a given seed.
     """
-    thresholds = thresholds or {"tp>10mm": (1, 10.0), "tp>50mm": (1, 50.0)}
+    thresholds = thresholds or {"tp>10mm": (1, HEAVY_RAIN_MM), "tp>50mm": (1, 50.0)}
     rng = np.random.default_rng(seed)
     base = np.asarray(init_states, np.float32)
     runs = []

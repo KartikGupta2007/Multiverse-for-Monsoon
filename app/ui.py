@@ -1,4 +1,5 @@
 """Theme, colour scales and shared components for the India Climate Twin dashboard."""
+
 from __future__ import annotations
 
 import base64
@@ -53,7 +54,7 @@ UNITS = {"rain": "mm/day", "tmax": "°C", "tmin": "°C"}
 def stepped_scale(breaks: list[float], colors: list[str], vmax: float) -> list:
     """Discrete plotly colourscale: colour i covers (breaks[i-1], breaks[i]]."""
     scale, lo = [], 0.0
-    for b, c in zip(breaks, colors):
+    for b, c in zip(breaks, colors, strict=False):
         hi = min(b / vmax, 1.0)
         scale += [[lo, c], [hi, c]]
         lo = hi
@@ -187,7 +188,7 @@ def hero(lights: list[tuple[str, str, bool]] | None = None) -> None:
     """Title; with lights = [(name, detail, ready)] (developer mode) also the subsystem status strip."""
     dots = "".join(
         f'<div class="ict-light"><span class="ict-dot {"on" if ok else "off"}" aria-hidden="true"></span>'
-        f'<span><b>{html.escape(n)}</b> {html.escape(d)}</span></div>'
+        f"<span><b>{html.escape(n)}</b> {html.escape(d)}</span></div>"
         for n, d, ok in lights or []
     )
     orbit = (
@@ -218,12 +219,14 @@ def section(title: str, caption: str = "") -> None:
 def kpi(label: str, value, unit: str = "", sub: str = "", tone: str = "cyan") -> None:
     unit_html = f"<small>{html.escape(unit)}</small>" if unit else ""
     sub_html = f'<div class="s">{html.escape(sub)}</div>' if sub else ""
-    md(f'<div class="ict-kpi {tone}"><div class="l">{html.escape(label)}</div>'
-        f'<div class="v">{html.escape(str(value))}{unit_html}</div>{sub_html}</div>')
+    md(
+        f'<div class="ict-kpi {tone}"><div class="l">{html.escape(label)}</div>'
+        f'<div class="v">{html.escape(str(value))}{unit_html}</div>{sub_html}</div>'
+    )
 
 
 def kpi_row(items: list[dict]) -> None:
-    for col, item in zip(st.columns(len(items)), items):
+    for col, item in zip(st.columns(len(items)), items, strict=False):
         with col:
             kpi(**item)
 
@@ -231,8 +234,11 @@ def kpi_row(items: list[dict]) -> None:
 def chips(items: list[tuple[str, str]]) -> None:
     """items = [(text, kind)] with kind in forcing|land|other."""
     if items:
-        md('<div class="ict-chips">' + "".join(
-            f'<span class="ict-chip {k}">{html.escape(t)}</span>' for t, k in items) + "</div>")
+        md(
+            '<div class="ict-chips">'
+            + "".join(f'<span class="ict-chip {k}">{html.escape(t)}</span>' for t, k in items)
+            + "</div>"
+        )
 
 
 def pill(text: str, color: str, dark_text: bool = True) -> str:
@@ -245,13 +251,18 @@ def notes(lines: list[str]) -> None:
 
 
 def rejected(items: list[tuple[dict, str]], describe) -> None:
-    md("".join(f'<div class="ict-reject">{html.escape(describe(e))}<br><span>{html.escape(r)}</span></div>'
-                for e, r in items))
+    md(
+        "".join(
+            f'<div class="ict-reject">{html.escape(describe(e))}<br><span>{html.escape(r)}</span></div>'
+            for e, r in items
+        )
+    )
 
 
 def depth_text(d: float) -> str:
     """The flood engine ponds at most FLOODPLAIN_STAGE_M per reach, so a value at that cap means 'at least'."""
     from twin.flood import FLOODPLAIN_STAGE_M
+
     return f"{FLOODPLAIN_STAGE_M:g} m+" if d >= FLOODPLAIN_STAGE_M - 1e-3 else f"{d:.2f} m"
 
 
@@ -261,7 +272,7 @@ def asset_cards(rows: list[dict]) -> None:
     for r in rows:
         cards.append(
             f'<div class="ict-asset"><div class="top"><span class="rank">#{r["rank"]}</span>'
-            f'{pill(r["severity"], r["color"])}</div>'
+            f"{pill(r['severity'], r['color'])}</div>"
             f'<div class="name">{html.escape(str(r["name"]))}</div>'
             f'<div class="type">{html.escape(str(r["type"]))}</div>'
             f'<div class="ict-bar" role="img" aria-label="Flood probability {r["prob"]:.0%}">'
@@ -291,8 +302,10 @@ def empty_state(title: str, err: BaseException | str, hint: str = "") -> None:
     root = Path(__file__).resolve().parents[1]
     msg = str(err).replace(str(root) + "/", "")
     if isinstance(err, ModuleNotFoundError):
-        body = (f"Module <code>{html.escape(err.name or msg)}</code> is not in the repo yet. "
-                "It is being written against CONTRACT.md; this panel lights up once it lands.")
+        body = (
+            f"Module <code>{html.escape(err.name or msg)}</code> is not in the repo yet. "
+            "It is being written against CONTRACT.md; this panel lights up once it lands."
+        )
     elif isinstance(err, ImportError):
         body = f"Import failed: <code>{html.escape(msg)}</code>"
     elif isinstance(err, NotImplementedError):
@@ -307,17 +320,21 @@ def empty_state(title: str, err: BaseException | str, hint: str = "") -> None:
         body = re.sub(r"`([^`]+)`", r"<code>\1</code>", body)
         body = re.sub(r"Run: (.+)$", r"Run <code>\1</code>", body)
     hint_html = f"<p>{hint}</p>" if hint else ""
-    md(f'<div class="ict-empty" role="status">{_RADAR}<div><h4>Waiting for data: {html.escape(title)}</h4>'
-        f"<p>{body}</p>{hint_html}</div></div>")
+    md(
+        f'<div class="ict-empty" role="status">{_RADAR}<div><h4>Waiting for data: {html.escape(title)}</h4>'
+        f"<p>{body}</p>{hint_html}</div></div>"
+    )
 
 
 def bug_state(title: str, err: BaseException) -> None:
     """Integration error (signature mismatch etc.): show it plainly so the team can fix it."""
     tb = traceback.extract_tb(err.__traceback__)
     where = f"{tb[-1].filename.split('/')[-1]}:{tb[-1].lineno}" if tb else ""
-    md(f'<div class="ict-empty bug" role="alert">{_RADAR}<div><h4>Integration error: {html.escape(title)}</h4>'
+    md(
+        f'<div class="ict-empty bug" role="alert">{_RADAR}<div><h4>Integration error: {html.escape(title)}</h4>'
         f"<p><code>{html.escape(type(err).__name__)}: {html.escape(str(err))}</code></p>"
-        f"<p>at {html.escape(where)}. Check the call against CONTRACT.md.</p></div></div>")
+        f"<p>at {html.escape(where)}. Check the call against CONTRACT.md.</p></div></div>"
+    )
 
 
 def pending(text: str = "This view is being prepared.") -> None:
@@ -336,7 +353,9 @@ def guard(title: str, fn, *args, hint: str = "", calm: str = "This view is being
         if not isinstance(e, MISSING):
             traceback.print_exc()  # the team still sees real bugs in the terminal
         if DEV:
-            (empty_state if isinstance(e, MISSING) else bug_state)(title, e, *([hint] if isinstance(e, MISSING) else []))
+            (empty_state if isinstance(e, MISSING) else bug_state)(
+                title, e, *([hint] if isinstance(e, MISSING) else [])
+            )
         elif calm:
             pending(calm)
     return None
@@ -345,9 +364,11 @@ def guard(title: str, fn, *args, hint: str = "", calm: str = "This view is being
 # ---------------------------------------------------------------- plotting
 def style(fig: go.Figure, height: int = 460, title: str = "") -> go.Figure:
     fig.update_layout(
-        height=height, margin=dict(l=8, r=8, t=40 if title else 10, b=8),
+        height=height,
+        margin=dict(l=8, r=8, t=40 if title else 10, b=8),
         title=dict(text=title, font=dict(size=14, color=INK), x=0.01) if title else None,
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family=FONT, color=MUTED, size=12),
         hoverlabel=dict(bgcolor=PANEL, bordercolor=LINE, font=dict(family=MONO, color=INK)),
         legend=dict(bgcolor="rgba(0,0,0,0)"),
@@ -379,16 +400,35 @@ def raster_coords(shape, transform, step: int = 1) -> tuple[np.ndarray, np.ndarr
     return lon, lat
 
 
-def map_fig(z, lon=None, lat=None, scale=RAIN, unit: str = "", title: str = "",
-            zmin=None, zmax=None, zmid=None, height: int = 460, bbox=None) -> go.Figure:
+def map_fig(
+    z,
+    lon=None,
+    lat=None,
+    scale=RAIN,
+    unit: str = "",
+    title: str = "",
+    zmin=None,
+    zmax=None,
+    zmid=None,
+    height: int = 460,
+    bbox=None,
+) -> go.Figure:
     """Lon/lat heatmap without any tile server (works offline)."""
     z = np.asarray(z, dtype=float)
-    fig = go.Figure(go.Heatmap(
-        z=z, x=lon, y=lat, colorscale=scale, zmin=zmin, zmax=zmax, zmid=zmid,
-        colorbar=dict(title=dict(text=unit, side="top"), thickness=10, outlinewidth=0, len=0.85, x=1.04),
-        hovertemplate="%{y:.2f}°N, %{x:.2f}°E<br>%{z:.2f} " + unit + "<extra></extra>",
-        hoverongaps=False,
-    ))
+    fig = go.Figure(
+        go.Heatmap(
+            z=z,
+            x=lon,
+            y=lat,
+            colorscale=scale,
+            zmin=zmin,
+            zmax=zmax,
+            zmid=zmid,
+            colorbar=dict(title=dict(text=unit, side="top"), thickness=10, outlinewidth=0, len=0.85, x=1.04),
+            hovertemplate="%{y:.2f}°N, %{x:.2f}°E<br>%{z:.2f} " + unit + "<extra></extra>",
+            hoverongaps=False,
+        )
+    )
     # constrain="domain": keep the lon/lat aspect by shrinking the plot, not by padding empty degrees
     fig.update_yaxes(scaleanchor="x", scaleratio=1, showgrid=False, ticksuffix="°N", constrain="domain")
     fig.update_xaxes(showgrid=False, ticksuffix="°E", constrain="domain")

@@ -1,10 +1,10 @@
 """IMD gridded daily rain (0.25 deg), tmax/tmin (1 deg), 1990-2024 via imdlib (no account).
 imdlib native yearwise layout: data/raw/imd/rain/<year>.grd, tmax|tmin/<year>.GRD.
 Run: .venv/bin/python scripts/download_imd.py [--start 1990 --end 2024]"""
+
 import argparse
 
 import imdlib
-
 from _common import RAW, write_source
 
 if __name__ == "__main__":
@@ -24,6 +24,9 @@ if __name__ == "__main__":
             imdlib.get_data(var, year, year, fn_format="yearwise", file_dir=str(folder))
             if not out.exists():
                 print(f"  WARNING: {var} {year} not saved (see imdlib message above)")
-    write_source(folder, "https://imdpune.gov.in/cmpg/Griddata/ (rainfall.php, maxtemp.php, mintemp.php) via imdlib",
-                 "IMD gridded daily: rain 0.25 deg (Pai et al. 2014), tmax/tmin 1 deg (Srivastava et al. 2009)",
-                 f"years {a.start}-{a.end}; IMD binary .grd, read with imdlib.open_data(var, y0, y1, 'yearwise', file_dir)")
+    write_source(
+        folder,
+        "https://imdpune.gov.in/cmpg/Griddata/ (rainfall.php, maxtemp.php, mintemp.php) via imdlib",
+        "IMD gridded daily: rain 0.25 deg (Pai et al. 2014), tmax/tmin 1 deg (Srivastava et al. 2009)",
+        f"years {a.start}-{a.end}; IMD binary .grd, read with imdlib.open_data(var, y0, y1, 'yearwise', file_dir)",
+    )

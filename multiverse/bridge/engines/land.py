@@ -3,6 +3,7 @@
 Every decision (build, remove lake, narrow drain, plant trees, burn, cool roofs) is an edit on
 these layers; impact engines (flood, heat, vegetation, smoke) then re-run on the edited copy.
 """
+
 from __future__ import annotations
 
 import copy
@@ -13,31 +14,62 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+import shapely
 from affine import Affine
 from rasterio import features
 from rasterio.enums import Resampling
 from rasterio.warp import reproject
-import shapely
 from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 
 from bridge.engines import config
 
 # ESA WorldCover codes
-TREE, SHRUB, GRASS, CROP, BUILT, BARE, SNOW, WATER, WETLAND, MANGROVE, MOSS = 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100
+TREE, SHRUB, GRASS, CROP, BUILT, BARE, SNOW, WATER, WETLAND, MANGROVE, MOSS = (
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    95,
+    100,
+)
 
 # rough: SCS curve numbers for pervious cover, hydrologic soil group C (Bengaluru red soils ~B/C).
 # Calibrate against the Sept 2022 hindcast.
-CN_PERVIOUS = {TREE: 70, SHRUB: 72, GRASS: 74, CROP: 85, BUILT: 74, BARE: 88, SNOW: 85,
-               WATER: 100, WETLAND: 85, MANGROVE: 80, MOSS: 74}
+CN_PERVIOUS = {
+    TREE: 70,
+    SHRUB: 72,
+    GRASS: 74,
+    CROP: 85,
+    BUILT: 74,
+    BARE: 88,
+    SNOW: 85,
+    WATER: 100,
+    WETLAND: 85,
+    MANGROVE: 80,
+    MOSS: 74,
+}
 CN_IMPERV = 98
 BURN_CN_ADD = 18  # rough: burned soil sheds more water (forest 70 -> ~88)
 
 # rough: class defaults used only where no measured layer exists (layers.meta says which)
 CLASS_DEFAULTS = {  # imperv, ndvi, albedo
-    TREE: (0.0, 0.75, 0.13), SHRUB: (0.0, 0.5, 0.17), GRASS: (0.0, 0.45, 0.20), CROP: (0.0, 0.55, 0.20),
-    BUILT: (0.85, 0.12, 0.15), BARE: (0.0, 0.10, 0.25), SNOW: (0.0, 0.0, 0.6), WATER: (0.0, -0.1, 0.06),
-    WETLAND: (0.0, 0.5, 0.12), MANGROVE: (0.0, 0.7, 0.12), MOSS: (0.0, 0.3, 0.2),
+    TREE: (0.0, 0.75, 0.13),
+    SHRUB: (0.0, 0.5, 0.17),
+    GRASS: (0.0, 0.45, 0.20),
+    CROP: (0.0, 0.55, 0.20),
+    BUILT: (0.85, 0.12, 0.15),
+    BARE: (0.0, 0.10, 0.25),
+    SNOW: (0.0, 0.0, 0.6),
+    WATER: (0.0, -0.1, 0.06),
+    WETLAND: (0.0, 0.5, 0.12),
+    MANGROVE: (0.0, 0.7, 0.12),
+    MOSS: (0.0, 0.3, 0.2),
 }
 BUILD_KIND = {  # imperv, ndvi, albedo
     "residential": (0.90, 0.10, 0.15),
@@ -45,14 +77,21 @@ BUILD_KIND = {  # imperv, ndvi, albedo
     "road": (1.00, 0.00, 0.08),
 }
 # rough: drain section when OSM has no width tag: width m, depth m, velocity m/s
-DRAIN_DEFAULT = {"river": (15, 3.0, 1.5), "canal": (8, 2.5, 1.5), "drain": (6, 2.0, 1.5),
-                 "stream": (4, 1.5, 1.2), "ditch": (2, 1.0, 1.0),
-                 # BBMP storm-water drain classes (rough: typical rajakaluve sections, no widths in the KSRSAC map)
-                 "primary": (10, 3.0, 1.5), "secondary": (5, 2.0, 1.5), "tertiary": (2.5, 1.2, 1.2)}
+DRAIN_DEFAULT = {
+    "river": (15, 3.0, 1.5),
+    "canal": (8, 2.5, 1.5),
+    "drain": (6, 2.0, 1.5),
+    "stream": (4, 1.5, 1.2),
+    "ditch": (2, 1.0, 1.0),
+    # BBMP storm-water drain classes (rough: typical rajakaluve sections, no widths in the KSRSAC map)
+    "primary": (10, 3.0, 1.5),
+    "secondary": (5, 2.0, 1.5),
+    "tertiary": (2.5, 1.2, 1.2),
+}
 SWD_KML = "opencity_storm_drains_blr_2022.kml"
 WARDS_KML = "opencity_wards_blr_2023.kml"
 LAKE_STORAGE_DEPTH_M = 1.5  # rough: free storage above normal water level
-ENCROACH_DRAIN_FRAC = 0.5   # rough: a building across a drain blocks half its width
+ENCROACH_DRAIN_FRAC = 0.5  # rough: a building across a drain blocks half its width
 
 ASSET_RULES = [  # (column, values, asset type)
     ("tunnel", {"yes", "building_passage", "culvert"}, "underpass"),
@@ -80,7 +119,7 @@ class Layers:
     sources: list = field(default_factory=list)
     meta: dict = field(default_factory=dict)
     drain_cuts: list = field(default_factory=list)  # {"id", "geom", "factor"}: capacity cut only under a footprint
-    buildings: np.ndarray | None = None   # OSM buildings per cell (count), None if not built
+    buildings: np.ndarray | None = None  # OSM buildings per cell (count), None if not built
     population: np.ndarray | None = None  # WorldPop 2020 people per cell, None if not built
 
     @property
@@ -99,7 +138,7 @@ class Layers:
     def lake_storage_depth(self) -> np.ndarray:
         """Free storage depth (m) per cell; 0 outside lakes."""
         lut = np.zeros(int(self.lake_id.max()) + 1)
-        for lid, d in zip(self.lakes["id"], self.lakes["storage_depth_m"]):
+        for lid, d in zip(self.lakes["id"], self.lakes["storage_depth_m"], strict=False):
             if lid < len(lut):
                 lut[int(lid)] = d
         return lut[self.lake_id]
@@ -117,21 +156,31 @@ def cell_area_m2(transform: Affine, lat_center: float) -> float:
 
 # ---------------------------------------------------------------- build from raw data
 
+
 def _read_dem(city):
     for sub, name in [("cartodem", f"dem_cartodem_{city}.tif"), ("glo30", f"dem_glo30_{city}.tif")]:
         p = config.RAW / "dem" / sub / name
         if p.exists():
             with rasterio.open(p) as src:
                 return src.read(1).astype("float32"), src.transform, src.crs, sub
-    config.need(config.RAW / "dem" / "glo30" / f"dem_glo30_{city}.tif", "Run scripts/download_dem.py (DATA_SOURCES.md §3).")
+    config.need(
+        config.RAW / "dem" / "glo30" / f"dem_glo30_{city}.tif", "Run scripts/download_dem.py (DATA_SOURCES.md §3)."
+    )
 
 
 def _to_grid(path, dst_shape, dst_transform, dst_crs, resampling, src_band=None):
     with rasterio.open(path) as src:
         data = src.read(1) if src_band is None else src_band(src.read(1))
         out = np.zeros(dst_shape, dtype="float32")
-        reproject(data.astype("float32"), out, src_transform=src.transform, src_crs=src.crs,
-                  dst_transform=dst_transform, dst_crs=dst_crs, resampling=resampling)
+        reproject(
+            data.astype("float32"),
+            out,
+            src_transform=src.transform,
+            src_crs=src.crs,
+            dst_transform=dst_transform,
+            dst_crs=dst_crs,
+            resampling=resampling,
+        )
     return out
 
 
@@ -152,8 +201,13 @@ def _assets_from_osm(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     for _, r in gdf.iterrows():
         for col, values, typ in ASSET_RULES:
             if col in gdf.columns and str(r.get(col)) in values:
-                rows.append({"name": r.get("name") if isinstance(r.get("name"), str) else typ.title(),
-                             "type": typ, "geometry": r.geometry})
+                rows.append(
+                    {
+                        "name": r.get("name") if isinstance(r.get("name"), str) else typ.title(),
+                        "type": typ,
+                        "geometry": r.geometry,
+                    }
+                )
                 break
     return gpd.GeoDataFrame(rows, columns=["name", "type", "geometry"], geometry="geometry", crs="EPSG:4326")
 
@@ -162,58 +216,95 @@ def build_city(city: str = "blr"):
     """Raw DEM + LULC + OSM (+ OpenCity lakes if present) -> PROCESSED/<city>_layers/."""
     dem, transform, crs, dem_src = _read_dem(city)
     shp = dem.shape
-    lulc_path = config.need(config.RAW / "lulc" / "worldcover" / f"lulc_worldcover_{city}_2021.tif",
-                            "Run scripts/download_worldcover.py (DATA_SOURCES.md §3).")
+    lulc_path = config.need(
+        config.RAW / "lulc" / "worldcover" / f"lulc_worldcover_{city}_2021.tif",
+        "Run scripts/download_worldcover.py (DATA_SOURCES.md §3).",
+    )
     lulc = _to_grid(lulc_path, shp, transform, crs, Resampling.mode).astype("uint8")
-    imperv = _to_grid(lulc_path, shp, transform, crs, Resampling.average,
-                      src_band=lambda a: (a == BUILT).astype("float32"))
+    imperv = _to_grid(
+        lulc_path, shp, transform, crs, Resampling.average, src_band=lambda a: (a == BUILT).astype("float32")
+    )
     imperv = np.clip(imperv * 0.95, 0, 1)  # rough: built 10 m pixel ≈ 95% sealed
 
     defaults = np.zeros((256, 3), dtype="float32")
     for k, v in CLASS_DEFAULTS.items():
         defaults[k] = v
     ndvi, albedo = defaults[lulc, 1].copy(), defaults[lulc, 2].copy()
-    meta = {"dem_source": dem_src, "lulc_source": "worldcover_2021", "ndvi_source": "class_default",
-            "albedo_source": "class_default"}
+    meta = {
+        "dem_source": dem_src,
+        "lulc_source": "worldcover_2021",
+        "ndvi_source": "class_default",
+        "albedo_source": "class_default",
+    }
     # D14: the earlier twin's MODIS NDVI file is a 2023-24 median (inside the hidden test window), so it is never
     # read here; NDVI comes from the land-cover class defaults instead.
 
     osm = config.need(config.RAW / "osm" / f"osm_{city}.gpkg", "Run scripts/download_osm.py (DATA_SOURCES.md §3).")
     lakes = gpd.read_file(osm, layer="lakes").to_crs("EPSG:4326")
     lakes = lakes[lakes.geometry.type.isin(["Polygon", "MultiPolygon"])].reset_index(drop=True)
-    lakes = gpd.GeoDataFrame({"id": np.arange(1, len(lakes) + 1),
-                              "name": lakes.get("name", pd.Series([None] * len(lakes))).fillna("Unnamed lake").values,
-                              "storage_depth_m": LAKE_STORAGE_DEPTH_M},
-                             geometry=lakes.geometry.values, crs="EPSG:4326")
-    lake_id = features.rasterize(((g, i) for g, i in zip(lakes.geometry, lakes["id"])), out_shape=shp,
-                                 transform=transform, fill=0, dtype="int32") if len(lakes) else np.zeros(shp, "int32")
+    lakes = gpd.GeoDataFrame(
+        {
+            "id": np.arange(1, len(lakes) + 1),
+            "name": lakes.get("name", pd.Series([None] * len(lakes))).fillna("Unnamed lake").values,
+            "storage_depth_m": LAKE_STORAGE_DEPTH_M,
+        },
+        geometry=lakes.geometry.values,
+        crs="EPSG:4326",
+    )
+    lake_id = (
+        features.rasterize(
+            ((g, i) for g, i in zip(lakes.geometry, lakes["id"], strict=False)),
+            out_shape=shp,
+            transform=transform,
+            fill=0,
+            dtype="int32",
+        )
+        if len(lakes)
+        else np.zeros(shp, "int32")
+    )
 
     ww = gpd.read_file(osm, layer="waterways").to_crs("EPSG:4326")
     ww = ww[ww.geometry.type.isin(["LineString", "MultiLineString"])].reset_index(drop=True)
     kinds = [_drain_kind(r) for _, r in ww.iterrows()]
     widths = [_parse_width(r.get("width")) for _, r in ww.iterrows()]
-    drains = gpd.GeoDataFrame({
-        "id": np.arange(1, len(ww) + 1),
-        "name": ww.get("name", pd.Series([None] * len(ww))).fillna("").values,
-        "kind": kinds,
-        "width_m": [w if np.isfinite(w) else DRAIN_DEFAULT[k][0] for w, k in zip(widths, kinds)],
-        "depth_m": [DRAIN_DEFAULT[k][1] for k in kinds],
-        "velocity_ms": [DRAIN_DEFAULT[k][2] for k in kinds],
-        "width_source": ["osm" if np.isfinite(w) else "default" for w in widths],
-    }, geometry=ww.geometry.values, crs="EPSG:4326")
+    drains = gpd.GeoDataFrame(
+        {
+            "id": np.arange(1, len(ww) + 1),
+            "name": ww.get("name", pd.Series([None] * len(ww))).fillna("").values,
+            "kind": kinds,
+            "width_m": [w if np.isfinite(w) else DRAIN_DEFAULT[k][0] for w, k in zip(widths, kinds, strict=False)],
+            "depth_m": [DRAIN_DEFAULT[k][1] for k in kinds],
+            "velocity_ms": [DRAIN_DEFAULT[k][2] for k in kinds],
+            "width_source": ["osm" if np.isfinite(w) else "default" for w in widths],
+        },
+        geometry=ww.geometry.values,
+        crs="EPSG:4326",
+    )
     swd_path = config.RAW / "opencity" / SWD_KML
     if swd_path.exists():  # BBMP storm-water drains (rajakaluve): the real city drain network
         swd = gpd.read_file(swd_path).to_crs("EPSG:4326")
         swd = swd[swd.geometry.type.isin(["LineString", "MultiLineString"])]
         k = swd["Type"].astype(str).str.strip().str.lower()
         k = k.where(k.isin(["primary", "secondary", "tertiary"]), "tertiary")
-        drains = pd.concat([drains, gpd.GeoDataFrame({
-            "id": np.arange(len(drains) + 1, len(drains) + len(swd) + 1),
-            "name": ("BBMP " + k.str.title() + " SWD").values,
-            "kind": k.values,
-            "width_m": [DRAIN_DEFAULT[x][0] for x in k], "depth_m": [DRAIN_DEFAULT[x][1] for x in k],
-            "velocity_ms": [DRAIN_DEFAULT[x][2] for x in k], "width_source": "bbmp_class_default",
-        }, geometry=shapely.force_2d(swd.geometry.values), crs="EPSG:4326")], ignore_index=True)
+        drains = pd.concat(
+            [
+                drains,
+                gpd.GeoDataFrame(
+                    {
+                        "id": np.arange(len(drains) + 1, len(drains) + len(swd) + 1),
+                        "name": ("BBMP " + k.str.title() + " SWD").values,
+                        "kind": k.values,
+                        "width_m": [DRAIN_DEFAULT[x][0] for x in k],
+                        "depth_m": [DRAIN_DEFAULT[x][1] for x in k],
+                        "velocity_ms": [DRAIN_DEFAULT[x][2] for x in k],
+                        "width_source": "bbmp_class_default",
+                    },
+                    geometry=shapely.force_2d(swd.geometry.values),
+                    crs="EPSG:4326",
+                ),
+            ],
+            ignore_index=True,
+        )
         meta["drains_source"] = "osm_waterways + bbmp_swd_2022"
 
     assets = _assets_from_osm(gpd.read_file(osm, layer="assets").to_crs("EPSG:4326"))
@@ -227,7 +318,9 @@ def build_city(city: str = "blr"):
         cols, rows = ~transform * (b["lon"].to_numpy(), b["lat"].to_numpy())
         r, c = np.floor(rows).astype(int), np.floor(cols).astype(int)
         ok = (r >= 0) & (r < shp[0]) & (c >= 0) & (c < shp[1])
-        extra["buildings"] = np.bincount(r[ok] * shp[1] + c[ok], minlength=shp[0] * shp[1]).reshape(shp).astype("uint16")
+        extra["buildings"] = (
+            np.bincount(r[ok] * shp[1] + c[ok], minlength=shp[0] * shp[1]).reshape(shp).astype("uint16")
+        )
         meta["buildings_source"] = f"osm building centroids ({int(ok.sum())})"
     pfile = config.RAW / "worldpop" / f"worldpop_ppp_2020_constrained_{city}.tif"
     if pfile.exists():  # people per 100 m pixel -> density -> people per 30 m cell (nearest keeps totals close)
@@ -236,14 +329,29 @@ def build_city(city: str = "blr"):
             pop = np.where(pop > 0, pop, 0.0)
             src_area = cell_area_m2(src.transform, lat_c)
             dens = np.zeros(shp, "float32")
-            reproject(pop / src_area, dens, src_transform=src.transform, src_crs=src.crs, dst_transform=transform,
-                      dst_crs=crs, resampling=Resampling.nearest)
+            reproject(
+                pop / src_area,
+                dens,
+                src_transform=src.transform,
+                src_crs=src.crs,
+                dst_transform=transform,
+                dst_crs=crs,
+                resampling=Resampling.nearest,
+            )
         extra["population"] = (dens * area).astype("float32")
         meta["population_source"] = f"WorldPop 2020 constrained 100 m ({float(pop.sum()):.0f} people in box)"
     out = config.PROCESSED / f"{city}_layers"
     out.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out / "arrays.npz", dem=dem, lulc=lulc, imperv=imperv.astype("float32"),
-                        ndvi=ndvi, albedo=albedo, lake_id=lake_id, **extra)
+    np.savez_compressed(
+        out / "arrays.npz",
+        dem=dem,
+        lulc=lulc,
+        imperv=imperv.astype("float32"),
+        ndvi=ndvi,
+        albedo=albedo,
+        lake_id=lake_id,
+        **extra,
+    )
     (out / "meta.json").write_text(json.dumps({"transform": list(transform)[:6], "cell_area_m2": area, **meta}))
     for name, gdf in [("lakes", lakes), ("drains", drains), ("assets", assets)]:
         gdf.to_file(out / "vectors.gpkg", layer=name, driver="GPKG")
@@ -251,18 +359,30 @@ def build_city(city: str = "blr"):
 
 
 def load_city(city: str = "blr") -> Layers:
-    d = config.need(config.PROCESSED / f"{city}_layers",
-                    f"Run: .venv/bin/python -c \"from bridge.engines.land import build_city; build_city('{city}')\"")
+    d = config.need(
+        config.PROCESSED / f"{city}_layers",
+        f"Run: .venv/bin/python -c \"from bridge.engines.land import build_city; build_city('{city}')\"",
+    )
     a = np.load(d / "arrays.npz")
     meta = json.loads((d / "meta.json").read_text())
     gp = d / "vectors.gpkg"
-    return Layers(dem=a["dem"], lulc=a["lulc"], imperv=a["imperv"], ndvi=a["ndvi"], albedo=a["albedo"],
-                  burned=np.zeros(a["dem"].shape, bool), lake_id=a["lake_id"],
-                  transform=Affine(*meta.pop("transform")), cell_area_m2=meta.pop("cell_area_m2"),
-                  lakes=gpd.read_file(gp, layer="lakes"), drains=gpd.read_file(gp, layer="drains"),
-                  assets=gpd.read_file(gp, layer="assets"), meta=meta,
-                  buildings=a["buildings"] if "buildings" in a.files else None,
-                  population=a["population"] if "population" in a.files else None)
+    return Layers(
+        dem=a["dem"],
+        lulc=a["lulc"],
+        imperv=a["imperv"],
+        ndvi=a["ndvi"],
+        albedo=a["albedo"],
+        burned=np.zeros(a["dem"].shape, bool),
+        lake_id=a["lake_id"],
+        transform=Affine(*meta.pop("transform")),
+        cell_area_m2=meta.pop("cell_area_m2"),
+        lakes=gpd.read_file(gp, layer="lakes"),
+        drains=gpd.read_file(gp, layer="drains"),
+        assets=gpd.read_file(gp, layer="assets"),
+        meta=meta,
+        buildings=a["buildings"] if "buildings" in a.files else None,
+        population=a["population"] if "population" in a.files else None,
+    )
 
 
 # ---------------------------------------------------------------- place names -> geometry
@@ -290,13 +410,16 @@ def _boundaries():
         wards = config.RAW / "opencity" / WARDS_KML
         if wards.exists():
             w = gpd.read_file(wards).to_crs("EPSG:4326")
-            frames.append(gpd.GeoDataFrame({"name": w["name_en"].astype(str).str.strip()}, geometry=w.geometry.values,
-                                           crs="EPSG:4326"))
+            frames.append(
+                gpd.GeoDataFrame(
+                    {"name": w["name_en"].astype(str).str.strip()}, geometry=w.geometry.values, crs="EPSG:4326"
+                )
+            )
         _BOUNDARIES = pd.concat(frames, ignore_index=True) if frames else gpd.GeoDataFrame(geometry=[])
     return _BOUNDARIES
 
 
-def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = None):
+def resolve_place(name: str, layers: Layers | None = None, kind: str | None = None):
     """Place name -> (shapely geometry, source text) or (None, None).
 
     Order: exact ward/boundary name -> city lakes / assets / drains (substring) -> region bbox aliases.
@@ -322,7 +445,11 @@ def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = 
             if len(hit):
                 return hit.geometry.union_all(), f"boundary '{hit[c].iloc[0]}'"
     if layers is not None:
-        for gdf, what, buf in [(layers.lakes, "lake", 0), (layers.assets, "asset", 0.001), (layers.drains, "drain", 0.0002)]:
+        for gdf, what, buf in [
+            (layers.lakes, "lake", 0),
+            (layers.assets, "asset", 0.001),
+            (layers.drains, "drain", 0.0002),
+        ]:
             if len(gdf) and "name" in gdf:
                 hit = gdf[gdf["name"].astype(str).str.lower().str.contains(q, regex=False)]
                 if len(hit):
@@ -331,11 +458,13 @@ def resolve_place(name: str, layers: "Layers | None" = None, kind: str | None = 
     for key, names in REGION_ALIASES.items():
         if any(n in q for n in names):
             from shapely.geometry import box
+
             return box(*config.BBOX[key]), f"region bbox '{key}' (rough; an official boundary file would be better)"
     return None, None
 
 
 # ---------------------------------------------------------------- edits
+
 
 def _geom(g) -> BaseGeometry:
     return g if isinstance(g, BaseGeometry) else shape(g)
@@ -344,8 +473,9 @@ def _geom(g) -> BaseGeometry:
 def _mask(layers: Layers, geom) -> np.ndarray:
     if geom is None:
         return np.ones(layers.shape, bool)
-    return features.geometry_mask([_geom(geom)], out_shape=layers.shape, transform=layers.transform,
-                                  invert=True, all_touched=True)
+    return features.geometry_mask(
+        [_geom(geom)], out_shape=layers.shape, transform=layers.transform, invert=True, all_touched=True
+    )
 
 
 def _ha(layers, m):
@@ -375,10 +505,9 @@ def _scale_drains(L: Layers, idx, factor) -> list[str]:
     cap0 = drain_capacity(L.drains.loc[idx])
     w0 = L.drains.loc[idx, "width_m"].copy()
     L.drains.loc[idx, "width_m"] = w0 * factor
-    for i, (did, c0) in zip(idx, cap0.items()):
+    for i, (did, c0) in zip(idx, cap0.items(), strict=False):
         name = L.drains.loc[i, "name"] or f"Drain #{did}"
-        notes.append(f"{name}: width {w0[i]:.1f} → {w0[i] * factor:.1f} m, "
-                     f"capacity {c0:.0f} → {c0 * factor:.0f} m³/s")
+        notes.append(f"{name}: width {w0[i]:.1f} → {w0[i] * factor:.1f} m, capacity {c0:.0f} → {c0 * factor:.0f} m³/s")
     return notes
 
 
@@ -393,23 +522,30 @@ def _build(L: Layers, e) -> list[str]:
         row = L.lakes[L.lakes["id"] == lid].iloc[0]
         lost = covered.sum() * L.cell_area_m2 * row["storage_depth_m"]
         L.lake_id[covered] = 0
-        notes.append(f"Built over lake '{row['name']}': {_ha(L, covered):.1f} ha filled, storage −{lost:,.0f} m³ "
-                     f"(this water now spreads to the surroundings)")
+        notes.append(
+            f"Built over lake '{row['name']}': {_ha(L, covered):.1f} ha filled, storage −{lost:,.0f} m³ "
+            f"(this water now spreads to the surroundings)"
+        )
     hit = L.drains[L.drains.intersects(_geom(e["geom"]))]
-    for did, name in zip(hit["id"], hit["name"]):  # only the stretch under the footprint loses capacity
+    for did, name in zip(hit["id"], hit["name"], strict=False):  # only the stretch under the footprint loses capacity
         L.drain_cuts.append({"id": int(did), "geom": _geom(e["geom"]), "factor": 1 - ENCROACH_DRAIN_FRAC})
-        notes.append(f"Construction over a drain: {name or f'Drain #{did}'} — capacity under the footprint "
-                     f"{100 * (1 - ENCROACH_DRAIN_FRAC):.0f}%")
+        notes.append(
+            f"Construction over a drain: {name or f'Drain #{did}'} — capacity under the footprint "
+            f"{100 * (1 - ENCROACH_DRAIN_FRAC):.0f}%"
+        )
     veg = m & (L.ndvi > 0.4)
     if veg.any():
-        notes.append(f"Greenery removed: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}")
+        notes.append(
+            f"Greenery removed: {_ha(L, veg):.1f} ha, NDVI {L.ndvi[veg].mean():.2f} → {BUILD_KIND[kind][1]:.2f}"
+        )
     if len(notes) == 1:
         notes.append("Open land: only its own runoff and heat increase")
     _set_cover(L, m, BUILT, *BUILD_KIND[kind])
     if kind == "factory":
         c = _geom(e["geom"]).centroid
-        L.sources.append({"lon": c.x, "lat": c.y, "pm25_kg_h": float(e.get("pm25_kg_h", 5.0)), "start_h": 0,
-                          "label": "factory"})  # no duration_h: smoke.run emits it for the whole run
+        L.sources.append(
+            {"lon": c.x, "lat": c.y, "pm25_kg_h": float(e.get("pm25_kg_h", 5.0)), "start_h": 0, "label": "factory"}
+        )  # no duration_h: smoke.run emits it for the whole run
         notes.append(f"Factory emission source: {e.get('pm25_kg_h', 5.0)} kg PM2.5/hour (smoke engine)")
     return notes
 
@@ -422,8 +558,10 @@ def _remove_lake(L: Layers, e) -> list[str]:
         lost = m.sum() * L.cell_area_m2 * row["storage_depth_m"]
         L.lake_id[m] = 0
         _set_cover(L, m, BUILT, *BUILD_KIND["residential"])
-        notes.append(f"Lake '{row['name']}' removed ({_ha(L, m):.1f} ha): storage −{lost:,.0f} m³, "
-                     f"the ground is now concrete (CN ~98)")
+        notes.append(
+            f"Lake '{row['name']}' removed ({_ha(L, m):.1f} ha): storage −{lost:,.0f} m³, "
+            f"the ground is now concrete (CN ~98)"
+        )
     return notes
 
 
@@ -434,7 +572,9 @@ def _plant_trees(L: Layers, e) -> list[str]:
     open_land = m & dry & (L.lulc != BUILT)
     L.lulc[open_land] = TREE
     L.ndvi[m & dry] = np.clip(L.ndvi[m & dry] + add, -1, 0.9)  # street trees on built cells, nothing on water
-    return [f"Trees planted: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (open land {_ha(L, open_land):.1f} ha → woodland, CN ~70)"]
+    return [
+        f"Trees planted: {_ha(L, m):.1f} ha, NDVI +{add:.2f} (open land {_ha(L, open_land):.1f} ha → woodland, CN ~70)"
+    ]
 
 
 def _burn(L: Layers, e) -> list[str]:

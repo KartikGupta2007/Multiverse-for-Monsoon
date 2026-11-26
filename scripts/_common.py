@@ -1,4 +1,5 @@
 """Shared bits for download scripts: project import path, SOURCE.txt, COG clip."""
+
 import datetime as dt
 import sys
 from pathlib import Path
@@ -25,9 +26,14 @@ def clip_cogs(urls: list[str], bbox: tuple, out: Path) -> None:
     try:
         arr, transform = merge(srcs, bounds=bbox)
         profile = srcs[0].profile | {
-            "driver": "GTiff", "height": arr.shape[1], "width": arr.shape[2],
-            "transform": transform, "compress": "deflate", "tiled": True,
-            "blockxsize": 512, "blockysize": 512,
+            "driver": "GTiff",
+            "height": arr.shape[1],
+            "width": arr.shape[2],
+            "transform": transform,
+            "compress": "deflate",
+            "tiled": True,
+            "blockxsize": 512,
+            "blockysize": 512,
         }
         profile.pop("interleave", None)
     finally:

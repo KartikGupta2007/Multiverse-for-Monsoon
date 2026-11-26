@@ -3,12 +3,13 @@
 Day of year convention (team/DATA_REPORT.md §9): doy is 1-based, doy_sincos = [sin, cos] of 2*pi*doy/365,
 for the last input day. Rollout step s (0-based) is day doy + s + 1.
 """
+
 from pathlib import Path
 
 import numpy as np
 
 PARAMS_PATH = Path(__file__).resolve().parent / "params.npz"
-N_SLOTS = 12          # day-of-year windows for the per-cell thresholds (about one month each)
+N_SLOTS = 12  # day-of-year windows for the per-cell thresholds (about one month each)
 SLOT_HALF_WIDTH = 15  # days on each side of a slot centre pooled when building the thresholds
 T_IDX, TP_IDX, U_IDX, V_IDX, MSL_IDX, TCWV_IDX = range(6)
 

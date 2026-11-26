@@ -11,6 +11,7 @@ T and d are chosen by maximum CSI on the validation years (2019-2020) and then s
 (2021-2024), next to persistence. Writes outputs/extremes_skill.csv and outputs/extremes_rules.json.
 Usage: .venv/bin/python scripts/eval_extremes.py [--device cpu]
 """
+
 import argparse
 import json
 import sys
@@ -72,9 +73,19 @@ def run(cube, years, clim, fc):
 def table(acc, period):
     rows = []
     for (event, rule), (h, f, m) in acc.items():
-        rows.append({"period": period, "event": event, "rule": rule, "hits": h, "false_alarms": f, "misses": m,
-                     "POD": h / (h + m) if h + m else np.nan, "FAR": f / (h + f) if h + f else np.nan,
-                     "CSI": h / (h + f + m) if h + f + m else np.nan})
+        rows.append(
+            {
+                "period": period,
+                "event": event,
+                "rule": rule,
+                "hits": h,
+                "false_alarms": f,
+                "misses": m,
+                "POD": h / (h + m) if h + m else np.nan,
+                "FAR": f / (h + f) if h + f else np.nan,
+                "CSI": h / (h + f + m) if h + f + m else np.nan,
+            }
+        )
     return pd.DataFrame(rows)
 
 

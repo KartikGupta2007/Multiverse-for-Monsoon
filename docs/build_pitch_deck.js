@@ -73,7 +73,7 @@ const chartText = { catAxisLabelColor: MUTED, valAxisLabelColor: MUTED, catAxisL
   title(s, "Weather maps don't make decisions", "Windy shows the weather. A city engineer needs to know what it will do to their streets.");
   card(s, 0.6, 2.2, 3.85, 3.9, "India-specific", "Runs on IMD gridded and real-time data, BBMP storm drains and lakes and NASA satellites over India — not a global model's 9–25 km view.", SAFFRON);
   card(s, 4.74, 2.2, 3.85, 3.9, "Consequences, not maps", "Which streets flood, how many buildings and people, where smoke goes, where heat and crop stress build.", CYAN);
-  card(s, 8.88, 2.2, 3.85, 3.9, "Decisions you can test", "Fill a lake, narrow a drain, build a factory, burn parali — see the effect before it happens. In Hinglish or English.", GREEN);
+  card(s, 8.88, 2.2, 3.85, 3.9, "Decisions you can test", "Fill a lake, narrow a drain, build a factory, burn crop residue — see the effect before it happens. In plain English.", GREEN);
   s.addNotes("Problem statement asks for a twin used for experimentation. The value is consequences and decisions, India-specific.");
 }
 
@@ -151,11 +151,11 @@ const chartText = { catAxisLabelColor: MUTED, valAxisLabelColor: MUTED, catAxisL
 // 7. Decision Lab
 {
   const s = pres.addSlide({ masterName: "DARK" });
-  title(s, "Decision Lab: test it before you build it", "Click, draw on the map, or type — Hinglish or English, works offline when no AI service is reachable");
-  card(s, 0.6, 2.2, 5.9, 1.95, "“Bellandur lake pe factory bana do”", "2 ha site in the lake: ~50,000 m³ of storage lost, drain capacity halved under the footprint, more flooding downstream, hotter surface, a new smoke source.", SAFFRON);
-  card(s, 6.83, 2.2, 5.9, 1.95, "“saare naale 30 % patle karo”", "Encroached drains carry less: the flood map, people and buildings exposed and the ranked list of underpasses and hospitals update.", CYAN);
-  card(s, 0.6, 4.45, 5.9, 1.95, "“jheelein pehle se bhari, 130 mm 4 ghante”", "Lake state from the last 10 days of IMD rain or set by hand — the variable that decided Sept 2022.", GREEN);
-  card(s, 6.83, 4.45, 5.9, 1.95, "“agar bhukamp aaye to?”", "Refused: the twin says what it does not model instead of guessing. Unclear requests get a question back (\"kaunsa naala?\").", RED);
+  title(s, "Decision Lab: test it before you build it", "Click, draw on the map, or type in plain English — works offline when no AI service is reachable");
+  card(s, 0.6, 2.2, 5.9, 1.95, "“Build a factory on Bellandur lake”", "2 ha site in the lake: ~50,000 m³ of storage lost, drain capacity halved under the footprint, more flooding downstream, hotter surface, a new smoke source.", SAFFRON);
+  card(s, 6.83, 2.2, 5.9, 1.95, "“Make all drains 30 % narrower”", "Encroached drains carry less: the flood map, people and buildings exposed and the ranked list of underpasses and hospitals update.", CYAN);
+  card(s, 0.6, 4.45, 5.9, 1.95, "“Lakes already full, 130 mm in 4 hours”", "Lake state from the last 10 days of IMD rain or set by hand — the variable that decided Sept 2022.", GREEN);
+  card(s, 6.83, 4.45, 5.9, 1.95, "“What if an earthquake hits?”", "Refused: the twin says what it does not model instead of guessing. Unclear requests get a question back (\"which drain?\").", RED);
   s.addNotes("Every decision is an edit on the city layers; engines re-run. Rule-based parser is unit-tested; LLM path used when an API key is present.");
 }
 

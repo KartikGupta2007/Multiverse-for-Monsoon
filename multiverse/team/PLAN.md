@@ -24,7 +24,7 @@ These start after M1 (T+6 h) and never delay the Stage 1 gate.
 | USP | What the judge sees | Built by |
 |---|---|---|
 | India → street | A national shock, then Bengaluru flood depth, plus people and buildings affected | Max (`bridge/`), Aspirant (City zoom page) |
-| Smoke on twin winds | A parali or forest-fire plume carried by the rollout's winds | Max (`bridge/`), Aspirant (page) |
+| Smoke on twin winds | A crop-residue or forest-fire plume carried by the rollout's winds | Max (`bridge/`), Aspirant (page) |
 | City heat under a shock | Bengaluru heat map from the twin's t2m anomaly | Max (`bridge/`), Aspirant (page) |
 | Self-correcting twin | Drop an observation, then OI updates the start state, then rerun | Max (`bridge/`), Aspirant (UI) |
 | Chance maps | Probability of heavy rain or heatwave from a 10-member initial-condition ensemble | Max (`bridge/`), Aspirant (UI) |

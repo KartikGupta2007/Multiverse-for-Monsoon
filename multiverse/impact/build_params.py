@@ -3,10 +3,12 @@
 Usage (from multiverse/):  python -m impact.build_params
 Keys: lat [32], land [32, 36] bool (regions.mask("india_land")), t2m_p95 [12, 32, 36] K, soil_clim [12, 32, 36] mm.
 """
+
 import numpy as np
 import pandas as pd
 
-from monsoon import data as D, regions
+from monsoon import data as D
+from monsoon import regions
 
 from .common import N_SLOTS, PARAMS_PATH, slot_days_mask, slot_of
 from .crop import CROP, bucket_step, et0_hargreaves, extraterrestrial_radiation
@@ -17,7 +19,7 @@ def build(path=None):
     t2m, tp = ds["t2m"].values.astype(np.float64), ds["tp"].values.astype(np.float64)
     doy = pd.DatetimeIndex(ds["time"].values).day_of_year.to_numpy().astype(float)
     lat = ds["lat"].values.astype(np.float32)
-    land = regions.mask("india_land")   # land, orography < 3000 m, India box (no Tibetan plateau)
+    land = regions.mask("india_land")  # land, orography < 3000 m, India box (no Tibetan plateau)
 
     # per-cell p95 of daily-mean t2m, pooled over +-15 days around each slot centre, all training years
     win = slot_days_mask(doy)

@@ -5,6 +5,7 @@ Test set: the most recent days with IMERG V07 Late (near real time), never used 
 Writes outputs/assimilation_skill.csv (every setting) and outputs/assimilation_best.json (chosen setting + scores).
 Usage: .venv/bin/python scripts/eval_assimilation.py
 """
+
 import itertools
 import json
 import sys
@@ -75,18 +76,33 @@ def main():
     rows = []
     for (name, cs), (sb, so, L) in itertools.product(sets.items(), itertools.product(*GRID.values())):
         b, a, frac = score(cs, sb, so, L)
-        rows.append({"set": name, "days": len(cs), "sigma_b": sb, "sigma_o": so, "L_cells": L,
-                     "mae_before": b, "mae_after": a, "improvement": 1 - a / b, "days_improved": frac})
+        rows.append(
+            {
+                "set": name,
+                "days": len(cs),
+                "sigma_b": sb,
+                "sigma_o": so,
+                "L_cells": L,
+                "mae_before": b,
+                "mae_after": a,
+                "improvement": 1 - a / b,
+                "days_improved": frac,
+            }
+        )
     df = pd.DataFrame(rows)
     config.OUTPUTS.mkdir(parents=True, exist_ok=True)
     df.to_csv(config.OUTPUTS / "assimilation_skill.csv", index=False)
     cal = df[df["set"] == "calibration_2023_final"].sort_values("improvement", ascending=False).iloc[0]
     key = ["sigma_b", "sigma_o", "L_cells"]
     test = df[(df["set"] == "test_recent_late") & (df[key] == cal[key]).all(axis=1)].iloc[0]
-    best = {"sigma_b": cal["sigma_b"], "sigma_o": cal["sigma_o"], "L_cells": cal["L_cells"],
-            "calibration": {k: cal[k] for k in ["days", "mae_before", "mae_after", "improvement", "days_improved"]},
-            "test_recent": {k: test[k] for k in ["days", "mae_before", "mae_after", "improvement", "days_improved"]},
-            "test_period": [str(sets["test_recent_late"][0][0].date()), str(sets["test_recent_late"][-1][0].date())]}
+    best = {
+        "sigma_b": cal["sigma_b"],
+        "sigma_o": cal["sigma_o"],
+        "L_cells": cal["L_cells"],
+        "calibration": {k: cal[k] for k in ["days", "mae_before", "mae_after", "improvement", "days_improved"]},
+        "test_recent": {k: test[k] for k in ["days", "mae_before", "mae_after", "improvement", "days_improved"]},
+        "test_period": [str(sets["test_recent_late"][0][0].date()), str(sets["test_recent_late"][-1][0].date())],
+    }
     best = json.loads(json.dumps(best, default=float))
     (config.OUTPUTS / "assimilation_best.json").write_text(json.dumps(best, indent=2))
     print(json.dumps(best, indent=2))

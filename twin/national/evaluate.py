@@ -1,4 +1,5 @@
 """Hindcast over TEST_YEARS: UNet ensemble mean vs persistence vs climatology -> OUTPUTS/metrics.csv"""
+
 import argparse
 
 import numpy as np
@@ -40,9 +41,11 @@ def main():
     for k, t in enumerate(issues):
         state = test.isel(time=slice(t - n_in + 1, t + 1))
         obs = test.isel(time=slice(t + 1, t + 1 + days))
-        preds = {"unet": fc.forecast(state, days, a.members).mean("member"),
-                 "persistence": persistence(state, days),
-                 "climatology": clim.forecast(obs["time"].values)}
+        preds = {
+            "unet": fc.forecast(state, days, a.members).mean("member"),
+            "persistence": persistence(state, days),
+            "climatology": clim.forecast(obs["time"].values),
+        }
         doy = pd.DatetimeIndex(obs["time"].values).dayofyear.values - 1
         extra = {"zero_rain": np.zeros_like(obs["rain"].values), "median_climatology": rain_median[doy]}
         o = obs["rain"].values
@@ -52,7 +55,7 @@ def main():
                 e = (pm[li] - o[li])[ok_r[li]].astype("float64")
                 s = acc.setdefault(("rain", li + 1, m), [0.0, 0.0, 0])
                 s[0] += np.abs(e).sum()
-                s[1] += (e ** 2).sum()
+                s[1] += (e**2).sum()
                 s[2] += e.size
         for v in VARS:
             o = obs[v].values
@@ -63,20 +66,35 @@ def main():
                     e = (p_[m][li] - o[li])[ok[li]].astype("float64")
                     s = acc.setdefault((v, li + 1, m), [0.0, 0.0, 0])
                     s[0] += np.abs(e).sum()
-                    s[1] += (e ** 2).sum()
+                    s[1] += (e**2).sum()
                     s[2] += e.size
         if k % 100 == 0:
             print(f"{k}/{len(issues)} issue days", flush=True)
 
+    def ref_mae(v, lead, k):
+        """MAE of reference k for (variable, lead), or NaN if that reference was not scored."""
+        return acc[(v, lead, k)][0] / acc[(v, lead, k)][2] if (v, lead, k) in acc else np.nan
+
     rows = []
     for (v, lead, m), (sa, ss, n) in acc.items():
         mae_ = sa / n
-        ref = lambda k: acc[(v, lead, k)][0] / acc[(v, lead, k)][2] if (v, lead, k) in acc else np.nan  # noqa: E731
-        rows.append({"var": v, "lead": lead, "model": m, "mae": mae_, "rmse": np.sqrt(ss / n),
-                     "skill_vs_persistence": skill(mae_, ref("persistence")),
-                     "skill_vs_climatology": skill(mae_, ref("climatology")),
-                     "skill_vs_zero_rain": skill(mae_, ref("zero_rain")) if v == "rain" else np.nan,
-                     "skill_vs_median_climatology": skill(mae_, ref("median_climatology")) if v == "rain" else np.nan})
+
+        def ref(k, v=v, lead=lead):
+            return ref_mae(v, lead, k)
+
+        rows.append(
+            {
+                "var": v,
+                "lead": lead,
+                "model": m,
+                "mae": mae_,
+                "rmse": np.sqrt(ss / n),
+                "skill_vs_persistence": skill(mae_, ref("persistence")),
+                "skill_vs_climatology": skill(mae_, ref("climatology")),
+                "skill_vs_zero_rain": skill(mae_, ref("zero_rain")) if v == "rain" else np.nan,
+                "skill_vs_median_climatology": skill(mae_, ref("median_climatology")) if v == "rain" else np.nan,
+            }
+        )
     df = pd.DataFrame(rows).sort_values(["var", "lead", "model"])
     OUTPUTS.mkdir(parents=True, exist_ok=True)
     df.to_csv(OUTPUTS / "metrics.csv", index=False)

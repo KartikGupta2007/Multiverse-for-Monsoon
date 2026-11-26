@@ -3,6 +3,7 @@
 Each of the 10 forecast members gives one rain field over the city; the flood engine runs once per member, so the
 flood chance comes from the forecast's own uncertainty (not from an arbitrary ±% perturbation).
 """
+
 import numpy as np
 import xarray as xr
 
@@ -21,6 +22,7 @@ def lake_fill_from_antecedent(date: str, layers, days: int = 10) -> float:
     import pandas as pd
 
     from twin.national.data import load_period
+
     end = pd.Timestamp(date)
     rain = load_period(str((end - pd.Timedelta(days=days - 1)).date()), str(end.date()))["rain"]
     x0, y0 = layers.transform.c, layers.transform.f + layers.transform.e * layers.shape[0]
@@ -39,8 +41,9 @@ def rain_on_city(da: xr.DataArray, layers) -> np.ndarray:
     return g.fillna(sub.interp(lat=lat, lon=lon, method="nearest")).values.astype("float32")
 
 
-def city_flood_outlook(date: str, layers, hydro, days: int = 3, lake_fill: float = 0.0,
-                       storm_hours: float = STORM_HOURS, forecaster=None) -> list[dict]:
+def city_flood_outlook(
+    date: str, layers, hydro, days: int = 3, lake_fill: float = 0.0, storm_hours: float = STORM_HOURS, forecaster=None
+) -> list[dict]:
     """Per forecast day: rain stats over the city, flood chance map, mean depth and exposure.
 
     Returns [{"lead", "valid", "rain_mean_mm", "rain_max_mm", "prob", "mean_depth", "flooded_ha", "exposure"}].
@@ -62,16 +65,30 @@ def city_flood_outlook(date: str, layers, hydro, days: int = 3, lake_fill: float
         mean = d.mean(0)
         city = np.stack([rain_on_city(rain.isel(member=m), layers) for m in range(rain.sizes["member"])])
         valid = rain["time"].values if "time" in rain.coords else None
-        out.append({"lead": i + 1, "valid": None if valid is None else str(np.datetime_as_string(valid, "D")),
-                    "rain_mean_mm": float(city.mean()), "rain_max_mm": float(city.max()),
-                    "prob": prob, "mean_depth": mean,
-                    "flooded_ha": float((prob >= 0.5).sum() * layers.cell_area_m2 / 1e4),
-                    "exposure": risk.exposure(mean, layers, prob=prob)})
+        out.append(
+            {
+                "lead": i + 1,
+                "valid": None if valid is None else str(np.datetime_as_string(valid, "D")),
+                "rain_mean_mm": float(city.mean()),
+                "rain_max_mm": float(city.max()),
+                "prob": prob,
+                "mean_depth": mean,
+                "flooded_ha": float((prob >= 0.5).sum() * layers.cell_area_m2 / 1e4),
+                "exposure": risk.exposure(mean, layers, prob=prob),
+            }
+        )
     return out
 
 
-def city_flood_nowcast(date: str, layers, hydro, source: str = "imerg", lake_fill: float = 0.0,
-                       storm_hours: float = STORM_HOURS, n: int = 30) -> dict:
+def city_flood_nowcast(
+    date: str,
+    layers,
+    hydro,
+    source: str = "imerg",
+    lake_fill: float = 0.0,
+    storm_hours: float = STORM_HOURS,
+    n: int = 30,
+) -> dict:
     """Observed rain for IMD day `date` -> flood map within hours of the rain.
 
     source="imerg": NASA IMERG satellite (Late run available ~14 h after the day; Final later);
@@ -82,9 +99,16 @@ def city_flood_nowcast(date: str, layers, hydro, source: str = "imerg", lake_fil
 
     da = load_imerg(date) if source == "imerg" else load_state(date, days=1)["rain"].isel(time=0)
     rain = rain_on_city(da, layers)
-    prob, mean = risk.ensemble(flood.run, n=n, layers=layers, hydro=hydro, rain_mm=rain, duration_h=storm_hours,
-                               lake_fill=lake_fill)
-    return {"date": date, "source": da.attrs.get("source", source), "rain_mean_mm": float(rain.mean()),
-            "rain_max_mm": float(rain.max()), "prob": prob, "mean_depth": mean,
-            "flooded_ha": float((prob >= 0.5).sum() * layers.cell_area_m2 / 1e4),
-            "exposure": risk.exposure(mean, layers, prob=prob)}
+    prob, mean = risk.ensemble(
+        flood.run, n=n, layers=layers, hydro=hydro, rain_mm=rain, duration_h=storm_hours, lake_fill=lake_fill
+    )
+    return {
+        "date": date,
+        "source": da.attrs.get("source", source),
+        "rain_mean_mm": float(rain.mean()),
+        "rain_max_mm": float(rain.max()),
+        "prob": prob,
+        "mean_depth": mean,
+        "flooded_ha": float((prob >= 0.5).sum() * layers.cell_area_m2 / 1e4),
+        "exposure": risk.exposure(mean, layers, prob=prob),
+    }

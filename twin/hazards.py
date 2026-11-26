@@ -6,6 +6,7 @@ heatwave uses the IMD plains criteria everywhere (coastal 37 °C and hill 30 °C
 - kharif_stress: season-to-date crop water stress (FAO-33 yield-loss proxy) from observed IMD rain/temperature.
 Screening products for prioritising attention, not official IMD warnings.
 """
+
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -14,7 +15,15 @@ from twin import config
 
 HEAVY_MM, VERY_HEAVY_MM = 64.5, 115.6  # IMD rainfall categories (mm/day)
 # rough: kharif crop duration from sowing (FAO-56 Table 11 typical lengths); the season ends there
-SEASON_DAYS = {"rice": 120, "soybean": 100, "maize": 110, "cotton": 160, "groundnut": 110, "sugarcane": 365, "wheat": 120}
+SEASON_DAYS = {
+    "rice": 120,
+    "soybean": 100,
+    "maize": 110,
+    "cotton": 160,
+    "groundnut": 110,
+    "sugarcane": 365,
+    "wheat": 120,
+}
 
 
 def tmax_normal() -> xr.DataArray:
@@ -23,9 +32,13 @@ def tmax_normal() -> xr.DataArray:
     if not p.exists():
         from twin.national.baselines import Climatology
         from twin.national.data import load_cube
+
         c = Climatology().fit(load_cube())
-        da = xr.DataArray(np.asarray(c.clim["tmax"], "float32"), dims=("doy", "lat", "lon"),
-                          coords={"doy": np.arange(1, len(c.clim["tmax"]) + 1), "lat": c.lat, "lon": c.lon})
+        da = xr.DataArray(
+            np.asarray(c.clim["tmax"], "float32"),
+            dims=("doy", "lat", "lon"),
+            coords={"doy": np.arange(1, len(c.clim["tmax"]) + 1), "lat": c.lat, "lon": c.lon},
+        )
         da.to_netcdf(p)
     return xr.open_dataarray(p)
 
@@ -33,6 +46,7 @@ def tmax_normal() -> xr.DataArray:
 def alarm_rules() -> dict:
     """Alarm rules chosen on validation years by scripts/eval_extremes.py (outputs/extremes_rules.json), or None."""
     import json
+
     p = config.OUTPUTS / "extremes_rules.json"
     return json.loads(p.read_text()) if p.exists() else {}
 
@@ -42,6 +56,7 @@ def apply_rule(rule: str, unet_value, persistence_alarm, kind: str):
     import re
 
     from twin import heat
+
     if rule == "persistence":
         return persistence_alarm
     if kind == "heavy rain":
@@ -80,14 +95,23 @@ def hazard_outlook(date: str, days: int = 3, forecaster=None) -> list[dict]:
             p_hw = heat.heatwave(state["tmax"].isel(time=-1).values, n) >= 1
             r = apply_rule(rules["heavy rain"], f["rain"].mean("member").values, p_rain, "heavy rain")
             h = apply_rule(rules["heatwave"], (f["tmax"].mean("member").values, n), p_hw, "heatwave")
-            alarms = {"heavy_rain_alarm": xr.DataArray(r.astype("float32"), coords=land.coords).where(land),
-                      "heatwave_alarm": xr.DataArray(h.astype("float32"), coords=land.coords).where(land),
-                      "rules": rules}
-        out.append({"lead": i + 1, "valid": str(valid.date()), **alarms,
-                    "heavy_rain": (f["rain"] >= HEAVY_MM).mean("member").where(land),
-                    "very_heavy_rain": (f["rain"] >= VERY_HEAVY_MM).mean("member").where(land),
-                    "heatwave": xr.DataArray(np.nanmean(hw >= 1, axis=0),
-                                             coords=f["rain"].isel(member=0).coords).where(land)})
+            alarms = {
+                "heavy_rain_alarm": xr.DataArray(r.astype("float32"), coords=land.coords).where(land),
+                "heatwave_alarm": xr.DataArray(h.astype("float32"), coords=land.coords).where(land),
+                "rules": rules,
+            }
+        out.append(
+            {
+                "lead": i + 1,
+                "valid": str(valid.date()),
+                **alarms,
+                "heavy_rain": (f["rain"] >= HEAVY_MM).mean("member").where(land),
+                "very_heavy_rain": (f["rain"] >= VERY_HEAVY_MM).mean("member").where(land),
+                "heatwave": xr.DataArray(np.nanmean(hw >= 1, axis=0), coords=f["rain"].isel(member=0).coords).where(
+                    land
+                ),
+            }
+        )
     return out
 
 
@@ -115,5 +139,10 @@ def kharif_stress(end: str, crop: str = "rice", sow: str = "06-15", soil_cap_mm:
     tx, tn = (np.where(np.isnan(a), np.nanmean(a, axis=0), a) for a in (ds["tmax"].values, ds["tmin"].values))
     r = crop_season(ds["rain"].fillna(0).values, tx, tn, lat, s.day_of_year, crop, soil_cap_mm)
     loss = np.where(np.isfinite(ds["rain"].isel(time=0).values), r["yield_loss"], np.nan)
-    return xr.DataArray(loss.astype("float32"), coords={"lat": ds["lat"], "lon": ds["lon"]}, dims=("lat", "lon"),
-                        name="yield_loss", attrs={"crop": crop, "sown": str(s.date()), "to": str(e.date())})
+    return xr.DataArray(
+        loss.astype("float32"),
+        coords={"lat": ds["lat"], "lon": ds["lon"]},
+        dims=("lat", "lon"),
+        name="yield_loss",
+        attrs={"crop": crop, "sown": str(s.date()), "to": str(e.date())},
+    )

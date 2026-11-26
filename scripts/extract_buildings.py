@@ -5,10 +5,10 @@ building=*; multipolygon relations are rare for buildings and skipped).
 Writes data/raw/osm/osm_blr_buildings.csv.gz with columns lon, lat, building (OSM tag value), osm_id.
 Usage: .venv/bin/python scripts/extract_buildings.py
 """
+
 import gzip
 
 import osmium
-
 from _common import BBOX, RAW, write_source
 
 PBF = RAW / "osm" / "southern-zone-latest.osm.pbf"
@@ -32,16 +32,23 @@ def main():
             x, y = nodes[0].location.lon, nodes[0].location.lat
             if not (X0 <= x <= X1 and Y0 <= y <= Y1):
                 continue
-            pts = [(nodes[i].location.lon, nodes[i].location.lat) for i in range(len(nodes) - 1) if nodes[i].location.valid()]
+            pts = [
+                (nodes[i].location.lon, nodes[i].location.lat)
+                for i in range(len(nodes) - 1)
+                if nodes[i].location.valid()
+            ]
             if not pts:
                 continue
             cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
             f.write(f"{cx:.6f},{cy:.6f},{obj.tags.get('building', 'yes')},{obj.id}\n")
             n += 1
-    write_source(RAW / "osm", "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
-                 "OpenStreetMap, ODbL (c) OpenStreetMap contributors",
-                 f"osm_blr_buildings.csv.gz: {n} building centroids (closed ways, vertex mean) in blr bbox; "
-                 "lakes/drains/assets in osm_blr.gpkg")
+    write_source(
+        RAW / "osm",
+        "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
+        "OpenStreetMap, ODbL (c) OpenStreetMap contributors",
+        f"osm_blr_buildings.csv.gz: {n} building centroids (closed ways, vertex mean) in blr bbox; "
+        "lakes/drains/assets in osm_blr.gpkg",
+    )
     print(f"{n} buildings -> {OUT}")
 
 

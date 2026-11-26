@@ -3,6 +3,7 @@
 Route isolation (D11): this is the only dashboard file that names the model route. It imports only the standard
 library, requests and numpy, never a local module, plotting code, impact/ or bridge/.
 """
+
 import numpy as np
 import requests
 

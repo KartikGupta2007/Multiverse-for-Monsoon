@@ -1,4 +1,5 @@
 """Dashboard settings. Override with environment variables."""
+
 import os
 from pathlib import Path
 

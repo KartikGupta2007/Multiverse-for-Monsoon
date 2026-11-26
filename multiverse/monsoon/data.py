@@ -2,14 +2,16 @@
 
 The split years below are the only dates allowed in code (CLAUDE.md rule 7).
 """
+
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-CHANNELS = ("t2m", "tp", "u10", "v10", "msl", "tcwv")
-SPLITS = {"train": (2005, 2017), "val": (2018, 2019), "test": (2020, 2021)}   # inclusive years
+from monsoon.grid import CHANNELS  # noqa: F401  (re-exported for callers of data.CHANNELS)
+
+SPLITS = {"train": (2005, 2017), "val": (2018, 2019), "test": (2020, 2021)}  # inclusive years
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "data" / "india_climate_train.nc"
 
 
@@ -58,7 +60,7 @@ def windows(arr: np.ndarray, times, n_in: int = 3, n_out: int = 1):
     # link i joins day i and day i+1: no gap, same split
     link = (np.diff(t) == np.timedelta64(1, "D")) & (lab[1:] == lab[:-1]) & (lab[1:] != "")
     # a window starting at s needs links s .. s+n-2
-    if len(t) < n:                                                  # np.convolve "valid" swaps its inputs when too short
+    if len(t) < n:  # np.convolve "valid" swaps its inputs when too short
         starts = np.zeros(0, int)
     else:
         starts = np.nonzero(np.convolve(link.astype(int), np.ones(n - 1, int), mode="valid") == n - 1)[0]

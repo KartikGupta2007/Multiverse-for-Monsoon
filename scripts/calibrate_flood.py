@@ -6,16 +6,16 @@ Grid: CAPACITY_FACTOR x FLOODPLAIN_STAGE_M. Rule fixed in advance: maximum lift 
 The news-sourced test list (data/raw/flood_events) is NOT read here; run_hindcast_flood.py scores it afterwards.
 Writes outputs/flood_calibration.json.  Usage: .venv/bin/python scripts/calibrate_flood.py
 """
+
 import itertools
 import json
 import sys
 from pathlib import Path
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_hindcast_flood as h  # noqa: E402
+
 from twin import config, flood, hindcast, land, risk  # noqa: E402
 
 GRID = {"capacity_factor": [1.0, 0.5, 0.25], "floodplain_stage_m": [2.0, 1.0]}
@@ -33,12 +33,24 @@ def main(n=10):
         fl = md > flood.HOTSPOT_DEPTH_M
         ch, bb = h.chance_level(fl, L, 250)
         s = hindcast.flood_skill(md, L, obs, radius_m=250)
-        rows.append({"capacity_factor": cap, "floodplain_stage_m": stage, "pod": s["pod"], "chance": ch,
-                     "lift": s["pod"] / ch, "flooded_ha_bbmp": float((fl & bb).sum() * L.cell_area_m2 / 1e4)})
+        rows.append(
+            {
+                "capacity_factor": cap,
+                "floodplain_stage_m": stage,
+                "pod": s["pod"],
+                "chance": ch,
+                "lift": s["pod"] / ch,
+                "flooded_ha_bbmp": float((fl & bb).sum() * L.cell_area_m2 / 1e4),
+            }
+        )
         print(rows[-1], flush=True)
     best = max(rows, key=lambda r: r["lift"])
-    out = {"rule": "max lift on BBMP flood-prone/vulnerable/low-lying list, 250 m", "grid": rows, "chosen": best,
-           "in_code": {"CAPACITY_FACTOR": 0.5, "FLOODPLAIN_STAGE_M": 1.0}}
+    out = {
+        "rule": "max lift on BBMP flood-prone/vulnerable/low-lying list, 250 m",
+        "grid": rows,
+        "chosen": best,
+        "in_code": {"CAPACITY_FACTOR": 0.5, "FLOODPLAIN_STAGE_M": 1.0},
+    }
     config.OUTPUTS.mkdir(parents=True, exist_ok=True)
     (config.OUTPUTS / "flood_calibration.json").write_text(json.dumps(out, indent=2))
     print("chosen:", best)

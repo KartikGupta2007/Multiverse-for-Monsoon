@@ -18,29 +18,39 @@ def test_mask_counts():
     # lat 8.5..20.5 = 13 rows x 2 cells
     assert regions.mask("west_coast").sum() == 26
     counts = {r: int(regions.mask(r).sum()) for r in regions.REGIONS}
-    assert counts == {"bay_of_bengal": 144, "arabian_sea": 120, "india_land": 348, "west_coast": 26,
-                      "indo_gangetic_plain": 65, "central_india": 76, "north_west": 97, "south_peninsula": 49}
+    assert counts == {
+        "bay_of_bengal": 144,
+        "arabian_sea": 120,
+        "india_land": 348,
+        "west_coast": 26,
+        "indo_gangetic_plain": 65,
+        "central_india": 76,
+        "north_west": 97,
+        "south_peninsula": 49,
+    }
 
 
 def test_warm_bay_values():
     d = regions.shock({"name": "warm_bay", "dK": 2.0}, _state())
     m = regions.mask("bay_of_bengal")
     assert np.all(d[0][m] == 2.0) and np.all(d[0][~m] == 0)
-    assert np.allclose(d[5][m], 5.0)               # 0.05/K * 2 K * 50 kg/m2
+    assert np.allclose(d[5][m], 5.0)  # 0.05/K * 2 K * 50 kg/m2
     assert np.all(d[[1, 2, 3, 4]] == 0)
 
 
 def test_weak_arabian_wind_values():
     d = regions.shock({"name": "weak_arabian_wind", "factor": 0.7}, _state())
     m = regions.mask("arabian_sea")
-    assert np.allclose(d[2][m], -1.2) and np.allclose(d[3][m], 0.6)   # (0.7 - 1) * 4, (0.7 - 1) * -2
+    assert np.allclose(d[2][m], -1.2) and np.allclose(d[3][m], 0.6)  # (0.7 - 1) * 4, (0.7 - 1) * -2
     assert np.all(d[2][~m] == 0) and np.all(d[[0, 1, 4, 5]] == 0)
 
 
 def test_defaults_equal_the_grader_shocks():
     s = _state()
     assert np.allclose(regions.shock({"name": "warm_bay"}, s), scoring.make_shock("warm_ocean", s, scoring.STD_DEFAULT))
-    assert np.allclose(regions.shock({"name": "weak_arabian_wind"}, s), scoring.make_shock("monsoon_stall", s, scoring.STD_DEFAULT))
+    assert np.allclose(
+        regions.shock({"name": "weak_arabian_wind"}, s), scoring.make_shock("monsoon_stall", s, scoring.STD_DEFAULT)
+    )
 
 
 def test_zero_is_exactly_zero():
@@ -51,10 +61,10 @@ def test_zero_is_exactly_zero():
 def test_custom_gaussian_edge():
     spec = {"name": "custom", "channel": "u10", "lat": 20.5, "lon": 80.5, "radius_deg": 2.0, "amplitude": -3.0}
     d = regions.shock(spec, _state())
-    i, j = 14, 15                                    # lat 20.5, lon 80.5
+    i, j = 14, 15  # lat 20.5, lon 80.5
     assert d[2, i, j] == pytest.approx(-3.0)
-    assert d[2, i + 2, j] == pytest.approx(-3.0)     # on the radius
-    assert d[2, i + 3, j] == pytest.approx(-3.0 * np.exp(-0.5))   # one sigma (1 deg) past the radius
+    assert d[2, i + 2, j] == pytest.approx(-3.0)  # on the radius
+    assert d[2, i + 3, j] == pytest.approx(-3.0 * np.exp(-0.5))  # one sigma (1 deg) past the radius
     assert np.all(d[[0, 1, 3, 4, 5]] == 0)
 
 

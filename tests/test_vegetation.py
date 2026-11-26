@@ -42,7 +42,7 @@ def test_crop_season_bucket():
 
 
 def test_angstrom():
-    assert veg.angstrom_index(40, 27) == pytest.approx(2.0)   # threshold
+    assert veg.angstrom_index(40, 27) == pytest.approx(2.0)  # threshold
     assert veg.angstrom_index(20, 32) == pytest.approx(0.5) and veg.angstrom_index(20, 32) < 2.0
     assert veg.angstrom_index(80, 20) > 4
 

@@ -1,7 +1,7 @@
 """IMD gridded rain (0.25°) + tmax/tmin (1°, regridded) -> one national daily cube."""
+
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import xarray as xr
 
@@ -10,8 +10,10 @@ from twin.config import NAT_LAT, NAT_LON, PROCESSED, RAW, need
 VARS = ("rain", "tmax", "tmin")
 RAW_IMD = RAW / "imd"
 CUBE = PROCESSED / "imd_national.nc"
-HINT_RAW = ("Run `.venv/bin/python scripts/download_imd.py` (imdlib yearwise layout: "
-            "data/raw/imd/rain/<year>.grd, data/raw/imd/tmax/<year>.GRD, data/raw/imd/tmin/<year>.GRD).")
+HINT_RAW = (
+    "Run `.venv/bin/python scripts/download_imd.py` (imdlib yearwise layout: "
+    "data/raw/imd/rain/<year>.grd, data/raw/imd/tmax/<year>.GRD, data/raw/imd/tmin/<year>.GRD)."
+)
 HINT_CUBE = "Build it: `.venv/bin/python -c 'from twin.national.data import build_cube; build_cube()'`."
 
 
@@ -30,6 +32,7 @@ def _regrid(da: xr.DataArray) -> xr.DataArray:
 
 def _year(year: int) -> xr.Dataset:
     import imdlib
+
     out = {}
     for var in VARS:
         da = imdlib.open_data(var, year, year, "yearwise", str(RAW_IMD)).get_xarray()[var]  # missing -> NaN by imdlib
@@ -67,6 +70,7 @@ def load_realtime(start: str, end: str) -> xr.Dataset:
     A day IMD has not published stays NaN (the caller decides how to fill it).
     """
     import imdlib
+
     days = pd.date_range(start, end)
     out = {}
     for var in VARS:
@@ -77,11 +81,15 @@ def load_realtime(start: str, end: str) -> xr.Dataset:
             parts = []
             for d in days:
                 try:
-                    parts.append(imdlib.open_real_data(var, str(d.date()), str(d.date()), str(folder)).get_xarray()[var])
+                    parts.append(
+                        imdlib.open_real_data(var, str(d.date()), str(d.date()), str(folder)).get_xarray()[var]
+                    )
                 except Exception:
                     continue
             if not parts:
-                raise FileNotFoundError(f"No IMD real-time {var} files for {days[0].date()}..{days[-1].date()} in {folder}")
+                raise FileNotFoundError(
+                    f"No IMD real-time {var} files for {days[0].date()}..{days[-1].date()} in {folder}"
+                ) from None
             da = xr.concat(parts, "time")
         da = da.where(da > -99) if var == "rain" else da.where(da < 99)
         da = da.reindex(lat=NAT_LAT, lon=NAT_LON, method="nearest", tolerance=1e-3) if var == "rain" else _regrid(da)
@@ -126,8 +134,12 @@ def load_state(date: str, days: int = 7) -> xr.Dataset:
             if int((ds[v].isel(time=i).notnull() & land).sum()) == 0 and sum(f.startswith(v + " ") for f in filled) < 2:
                 ds[v][i] = ds[v][i - 1]  # carry the last published day forward
                 filled.append(f"{v} {str(ds['time'].values[i])[:10]}")
-    still = [f"{v} {str(t)[:10]}" for v in VARS for t in ds["time"].values
-             if int((ds[v].sel(time=t).notnull() & land).sum()) == 0]
+    still = [
+        f"{v} {str(t)[:10]}"
+        for v in VARS
+        for t in ds["time"].values
+        if int((ds[v].sel(time=t).notnull() & land).sum()) == 0
+    ]
     if still:  # more than 2 unpublished days: refuse instead of feeding blank days to the model
         raise ValueError(f"IMD data missing for {still}; refresh with scripts/download_recent.py")
     ds.attrs["filled"] = filled

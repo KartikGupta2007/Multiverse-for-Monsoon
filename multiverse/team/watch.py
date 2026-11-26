@@ -8,13 +8,14 @@ Events: new commits on main touching multiverse/, plus new issues/comments/PRs m
 (labels to:<you>, to:all, decision; PRs titled [<your name>]). Claude Max sees everything.
 Your own posts (body starting "From: <your name>") are skipped.
 """
+
 import argparse
 import json
 import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = "KartikGupta2007/WEATHER"
@@ -31,7 +32,7 @@ def gh_get(path: str, **params) -> list:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def sender(body: str, fallback: str) -> str:
@@ -67,7 +68,7 @@ def check(me: str, state: dict) -> list[str]:
     except subprocess.CalledProcessError as e:
         print(f"git check failed: {e.stderr.strip()}", file=sys.stderr)
     if since is None:  # first run: list what is open for me
-        for lab in ([f"to:{me}", "to:all"] if me != "max" else ["to:max"]):
+        for lab in [f"to:{me}", "to:all"] if me != "max" else ["to:max"]:
             for it in gh_get(f"repos/{REPO}/issues", labels=lab, state="open", per_page=100):
                 out.append(f"open #{it['number']} {it['title']}")
     else:
@@ -76,10 +77,14 @@ def check(me: str, state: dict) -> list[str]:
                 continue
             kind = "PR" if "pull_request" in it else "issue"
             if it["created_at"] >= since and not (it.get("body") or "").startswith(mine):
-                out.append(f"new {kind} #{it['number']} {it['title']} (from {sender(it.get('body'), it['user']['login'])})")
+                out.append(
+                    f"new {kind} #{it['number']} {it['title']} (from {sender(it.get('body'), it['user']['login'])})"
+                )
             for c in gh_get(f"repos/{REPO}/issues/{it['number']}/comments", since=since, per_page=100):
                 if not (c.get("body") or "").startswith(mine):
-                    out.append(f"#{it['number']} comment from {sender(c['body'], c['user']['login'])}: {short(c['body'])}")
+                    out.append(
+                        f"#{it['number']} comment from {sender(c['body'], c['user']['login'])}: {short(c['body'])}"
+                    )
             if it["state"] == "closed" and (it.get("closed_at") or "") >= since:
                 out.append(f"closed {kind} #{it['number']} {it['title']}")
     state["since"] = start

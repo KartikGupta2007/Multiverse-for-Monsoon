@@ -1,5 +1,6 @@
 """Run every download that needs no account: DEM, WorldCover, OSM, IMD (slowest last).
 Run: .venv/bin/python scripts/download_all_noauth.py"""
+
 import subprocess
 import sys
 from pathlib import Path

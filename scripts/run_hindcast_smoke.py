@@ -7,11 +7,11 @@ Judge it on correlation and peak timing.
 
 Usage: .venv/bin/python scripts/run_hindcast_smoke.py [--event delhi_smog_2024|uk_fire_2024]
 """
+
 import argparse
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import xarray as xr
 
@@ -19,10 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from twin import config, hindcast, met, smoke  # noqa: E402
 
 # CPCB CAAQMS station files data/raw/aq/cpcb/<prefix>_*.csv, compared at the city centre (rough: model grid is ~5 km)
-STATIONS = {"delhi_smog_2024": {"delhi": (77.21, 28.61)},
-            "uk_fire_2024": {"dehradun": (78.03, 30.32), "rishikesh": (78.27, 30.09), "kashipur": (78.96, 29.21)}}
-MET = {"delhi_smog_2024": "openmeteo_era5_punjab-delhi_20241015_20241130.nc",
-       "uk_fire_2024": "openmeteo_era5_uttarakhand_20240401_20240531.nc"}
+STATIONS = {
+    "delhi_smog_2024": {"delhi": (77.21, 28.61)},
+    "uk_fire_2024": {"dehradun": (78.03, 30.32), "rishikesh": (78.27, 30.09), "kashipur": (78.96, 29.21)},
+}
+MET = {
+    "delhi_smog_2024": "openmeteo_era5_punjab-delhi_20241015_20241130.nc",
+    "uk_fire_2024": "openmeteo_era5_uttarakhand_20240401_20240531.nc",
+}
 # Open-Meteo has no BLH for Jan-Jun 2024: real ERA5 BLH from CDS (scripts/download_cds_blh.py) fills it;
 # without that file, borrow ERA5 BLH from the same season one year earlier (same grid)
 BLH_CDS = {"uk_fire_2024": "cds/era5_blh_uttarakhand_20240401_20240531.nc"}
@@ -35,15 +39,21 @@ def fire_sources(event: str, t0: pd.Timestamp, t1: pd.Timestamp) -> list[dict]:
     if not files:
         config.need(config.RAW / "firms" / event, "Run scripts/download_firms.py (needs FIRMS_MAP_KEY).")
     df = pd.concat(pd.read_csv(f) for f in files)
-    df["t"] = pd.to_datetime(df["acq_date"]) + pd.to_timedelta(df["acq_time"] // 100, "h") + pd.to_timedelta(df["acq_time"] % 100, "min")
+    df["t"] = (
+        pd.to_datetime(df["acq_date"])
+        + pd.to_timedelta(df["acq_time"] // 100, "h")
+        + pd.to_timedelta(df["acq_time"] % 100, "min")
+    )
     df = df[(df["t"] >= t0) & (df["t"] <= t1)].copy()
     df["kg"] = smoke.frp_emission_kg(df["frp"].to_numpy(), hours=1.0)
     df["h"] = ((df["t"] - t0) / pd.Timedelta("1h")).astype(int)
     df["lon_b"] = (df["longitude"] / BIN_DEG).round() * BIN_DEG
     df["lat_b"] = (df["latitude"] / BIN_DEG).round() * BIN_DEG
     g = df.groupby(["h", "lon_b", "lat_b"], as_index=False)["kg"].sum()
-    return [{"lon": x, "lat": y, "pm25_kg": kg, "start_h": float(h), "duration_h": 1.0}
-            for h, x, y, kg in g.itertuples(index=False)]
+    return [
+        {"lon": x, "lat": y, "pm25_kg": kg, "start_h": float(h), "duration_h": 1.0}
+        for h, x, y, kg in g.itertuples(index=False)
+    ]
 
 
 def station_files(city: str) -> list:
@@ -56,8 +66,10 @@ def station_coords(city: str, centre) -> list:
     if not p.exists():
         return [centre]
     st = pd.read_csv(p).set_index("file")
-    return [(float(st.loc[f.name, "lon"]), float(st.loc[f.name, "lat"])) if f.name in st.index else centre
-            for f in station_files(city)]
+    return [
+        (float(st.loc[f.name, "lon"]), float(st.loc[f.name, "lat"])) if f.name in st.index else centre
+        for f in station_files(city)
+    ]
 
 
 def observed(city: str) -> pd.Series:
@@ -78,7 +90,9 @@ def main(event: str):
     ev = config.EVENTS[event]
     t0, t1 = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"]) + pd.Timedelta("23h")
     met_file = config.RAW / "era5" / MET[event]
-    wind = met.load_era5(met_file if met_file.exists() else config.RAW / "era5" / "events" / event).sel(time=slice(t0, t1))
+    wind = met.load_era5(met_file if met_file.exists() else config.RAW / "era5" / "events" / event).sel(
+        time=slice(t0, t1)
+    )
     blh = wind["blh"]
     real = config.RAW / "era5" / BLH_CDS.get(event, "-")
     if blh.isnull().any() and real.is_file():
@@ -92,7 +106,7 @@ def main(event: str):
         print(f"  BLH from {proxy.name} (same season, 2023)")
     if blh.isnull().any():
         # rough: Open-Meteo has no BLH over the hills; IST day (10–17 h) 1200 m, night 250 m until real ERA5 arrives
-        ist_hour = ((blh["time"].dt.hour + 5.5) % 24)
+        ist_hour = (blh["time"].dt.hour + 5.5) % 24
         default = xr.where((ist_hour >= 10) & (ist_hour < 17), 1200.0, 250.0)
         print(f"  BLH missing in {float(blh.isnull().mean()):.0%} of values -> diurnal default (rough)")
         blh = blh.fillna(default)

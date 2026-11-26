@@ -21,7 +21,7 @@ def test_doy_sincos_first_day_of_year():
 
 def test_windows_skip_a_gap():
     t0 = pd.Timestamp(year=TRAIN_END - 1, month=3, day=1)
-    times = _days(t0, 5).append(_days(t0 + pd.Timedelta(days=6), 4))     # 5 days, 1 missing day, 4 days
+    times = _days(t0, 5).append(_days(t0 + pd.Timedelta(days=6), 4))  # 5 days, 1 missing day, 4 days
     arr = np.arange(len(times), dtype=np.float32)[:, None, None, None] * np.ones((1, 6, 2, 2), np.float32)
     x, y, t_last = data.windows(arr, times, n_in=3, n_out=1)
     # run of 5 -> 2 windows, run of 4 -> 1 window; none spans the gap
@@ -32,10 +32,10 @@ def test_windows_skip_a_gap():
 
 
 def test_windows_never_cross_the_split_edge():
-    times = _days(pd.Timestamp(year=TRAIN_END, month=12, day=29), 6)     # 3 train days, then 3 val days
+    times = _days(pd.Timestamp(year=TRAIN_END, month=12, day=29), 6)  # 3 train days, then 3 val days
     arr = np.zeros((6, 6, 2, 2), np.float32)
     x, _, _ = data.windows(arr, times, n_in=2, n_out=1)
-    assert len(x) == 2                                                    # one window per side, none across
+    assert len(x) == 2  # one window per side, none across
 
 
 def test_windows_too_short():

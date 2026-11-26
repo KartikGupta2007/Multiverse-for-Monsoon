@@ -8,18 +8,21 @@ Candidates, applied to the rollout's tp after the run (never fed back into the m
   qmap      per lead, the model's tp quantiles on train-year forecasts mapped onto the observed train-year quantiles
 Ranked by the grader parts tp touches: 30 * clip(mean SS / 0.12) + 15 * clip(mean CSI skill / 0.10) + anti-blur (10).
 """
+
 import argparse
 import json
 from pathlib import Path
 
 import numpy as np
 
-from eval import baselines, metrics as M, windows as W
+from eval import baselines
+from eval import metrics as M
+from eval import windows as W
 from eval.run import load_target
 from team.kit.monsoon_r1 import scoring as S
 from team.kit.monsoon_r1.contract import lat_weights
 
-LI = M.lead_idx()                       # scored leads 1, 4, 8 -> indices 0, 3, 7
+LI = M.lead_idx()  # scored leads 1, 4, 8 -> indices 0, 3, 7
 GRID = np.round(np.arange(0.8, 2.501, 0.05), 2)
 PCTS = np.r_[np.linspace(0, 99, 100), np.linspace(99.1, 100, 10)]
 _W = lat_weights()[:, None]
@@ -54,23 +57,39 @@ def score(d: dict, tp: np.ndarray) -> dict:
         best = min(_rmse(pe, t), _rmse(cl, t))
         ss.append(float(np.nanmean(np.r_[d["ss_other"][n], 1 - _rmse(p, t) / best if best > 0 else np.nan])))
         cs.append(S.csi_skill(S.csi(p, t), S.csi(pe, t), S.csi(cl, t)))
-    by_lead = [S.csi_skill(S.csi(tp[:, k], d["true"][:, k]), S.csi(d["pers"][:, k], d["true"][:, k]),
-                           S.csi(d["clim"][:, k], d["true"][:, k])) for k in LI]
+    by_lead = [
+        S.csi_skill(
+            S.csi(tp[:, k], d["true"][:, k]),
+            S.csi(d["pers"][:, k], d["true"][:, k]),
+            S.csi(d["clim"][:, k], d["true"][:, k]),
+        )
+        for k in LI
+    ]
     fp = S.forecast_points(ss, cs)
     vr = d["var_ratio"].copy()
     vr[:, 1] = tp[:, 7].reshape(len(tp), -1).var(axis=1) / d["true"][:, 7].reshape(len(tp), -1).var(axis=1)
     blur = S.anti_blur_points(vr)
-    return {"csi_skill_lead": by_lead, **{k: fp[k] for k in ("mean_ss", "mean_csi_skill", "rmse_pts", "csi_pts")},
-            "tp_var_ratio_d8": float(np.nanmean(vr[:, 1])), "blur_pts": blur,
-            "points": fp["rmse_pts"] + fp["csi_pts"] + blur}
+    return {
+        "csi_skill_lead": by_lead,
+        **{k: fp[k] for k in ("mean_ss", "mean_csi_skill", "rmse_pts", "csi_pts")},
+        "tp_var_ratio_d8": float(np.nanmean(vr[:, 1])),
+        "blur_pts": blur,
+        "points": fp["rmse_pts"] + fp["csi_pts"] + blur,
+    }
 
 
 def fit_factor(d: dict) -> list[float]:
     """a_k for leads 1..10: grid-best CSI skill at leads 1, 4, 8; linear in between, constant after lead 8."""
     best = []
     for k in LI:
-        sk = [S.csi_skill(S.csi(a * d["pred"][:, k], d["true"][:, k]), S.csi(d["pers"][:, k], d["true"][:, k]),
-                          S.csi(d["clim"][:, k], d["true"][:, k])) for a in GRID]
+        sk = [
+            S.csi_skill(
+                S.csi(a * d["pred"][:, k], d["true"][:, k]),
+                S.csi(d["pers"][:, k], d["true"][:, k]),
+                S.csi(d["clim"][:, k], d["true"][:, k]),
+            )
+            for a in GRID
+        ]
         best.append(float(GRID[int(np.nanargmax(sk))]))
     return np.interp(np.arange(1, W.N_OUT + 1), [1, 4, 8], best).round(3).tolist()
 
@@ -84,7 +103,7 @@ def fit_qmap(d_train: dict) -> list[dict]:
     maps = []
     for k in range(W.N_OUT):
         qm, qo = np.percentile(d_train["pred"][:, k], PCTS), np.percentile(d_train["true"][:, k], PCTS)
-        qm, idx = np.unique(qm, return_index=True)          # np.interp needs increasing x
+        qm, idx = np.unique(qm, return_index=True)  # np.interp needs increasing x
         maps.append({"model": qm.round(4).tolist(), "obs": qo[idx].round(4).tolist()})
     return maps
 
@@ -102,28 +121,43 @@ def main(argv=None) -> int:
     sim, model = load_target(a.target)
     val, tr = collect(sim, "val", a.stride), collect(sim, "train", a.train_stride)
     fac, qmap = fit_factor(val), fit_qmap(tr)
-    cands = {"identity": (val["pred"], None), "factor": (apply_factor(val["pred"], fac), fac),
-             "qmap": (apply_qmap(val["pred"], qmap), "train-year quantiles per lead")}
+    cands = {
+        "identity": (val["pred"], None),
+        "factor": (apply_factor(val["pred"], fac), fac),
+        "qmap": (apply_qmap(val["pred"], qmap), "train-year quantiles per lead"),
+    }
     base = score(val, val["pred"])
-    print(f"## Rain calibration: `{model}`, {len(val['pred'])} val windows (stride {a.stride}), "
-          f"qmap fit on {len(tr['pred'])} train windows\n")
-    print("| Candidate | CSI skill d1 | d4 | d8 | Mean CSI skill | Mean SS | ΔSS | tp var ratio d8 | RMSE pts | CSI pts | Blur pts | Total /55 |")
+    print(
+        f"## Rain calibration: `{model}`, {len(val['pred'])} val windows (stride {a.stride}), "
+        f"qmap fit on {len(tr['pred'])} train windows\n"
+    )
+    print(
+        "| Candidate | CSI skill d1 | d4 | d8 | Mean CSI skill | Mean SS | ΔSS | tp var ratio d8 "
+        "| RMSE pts | CSI pts | Blur pts | Total /55 |"
+    )
     print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     res = {}
     for name, (tp, params) in cands.items():
         s = score(val, tp)
         res[name] = {**s, "params": params}
-        print(f"| {name} | " + " | ".join(f"{x:.3f}" for x in s["csi_skill_lead"]) +
-              f" | {s['mean_csi_skill']:.3f} | {s['mean_ss']:.4f} | {s['mean_ss'] - base['mean_ss']:+.4f} | "
-              f"{s['tp_var_ratio_d8']:.2f} | {s['rmse_pts']:.1f} | {s['csi_pts']:.1f} | {s['blur_pts']:.1f} | {s['points']:.1f} |")
+        print(
+            f"| {name} | "
+            + " | ".join(f"{x:.3f}" for x in s["csi_skill_lead"])
+            + f" | {s['mean_csi_skill']:.3f} | {s['mean_ss']:.4f} | {s['mean_ss'] - base['mean_ss']:+.4f} | "
+            f"{s['tp_var_ratio_d8']:.2f} | {s['rmse_pts']:.1f} | {s['csi_pts']:.1f} | {s['blur_pts']:.1f} | "
+            f"{s['points']:.1f} |"
+        )
     print(f"\nfactor per lead 1..10: {fac}")
     pick = max(res, key=lambda k: res[k]["points"])
-    print(f"Pick (most grader points on val): **{pick}**"
-          + ("" if res[pick]["mean_ss"] >= base["mean_ss"] else " (note: it lowers mean SS)"))
+    print(
+        f"Pick (most grader points on val): **{pick}**"
+        + ("" if res[pick]["mean_ss"] >= base["mean_ss"] else " (note: it lowers mean SS)")
+    )
     out = Path(__file__).resolve().parent / "out"
     out.mkdir(exist_ok=True)
-    (out / "rain_calibration.json").write_text(json.dumps({"model": model, "results": res, "pick": pick,
-                                                           "qmap": qmap}, indent=1))
+    (out / "rain_calibration.json").write_text(
+        json.dumps({"model": model, "results": res, "pick": pick, "qmap": qmap}, indent=1)
+    )
     print("JSON (with the qmap tables): eval/out/rain_calibration.json")
     return 0
 

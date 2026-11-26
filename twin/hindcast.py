@@ -1,4 +1,5 @@
 """Hindcast scoring: does the twin catch what really happened?"""
+
 from __future__ import annotations
 
 import math
@@ -9,15 +10,16 @@ import pandas as pd
 from scipy import ndimage
 
 
-def flood_skill(depth: np.ndarray, layers, observed: gpd.GeoDataFrame, radius_m: float = 250,
-                threshold_m: float = 0.3) -> dict:
+def flood_skill(
+    depth: np.ndarray, layers, observed: gpd.GeoDataFrame, radius_m: float = 250, threshold_m: float = 0.3
+) -> dict:
     """Probability of detection for reported flood spots.
 
     A reported spot counts as a hit if any modelled flooded cell (depth > threshold) lies within radius_m.
     """
     flooded = depth > threshold_m
     r_cells = max(1, int(round(radius_m / np.sqrt(layers.cell_area_m2))))
-    yy, xx = np.ogrid[-r_cells:r_cells + 1, -r_cells:r_cells + 1]
+    yy, xx = np.ogrid[-r_cells : r_cells + 1, -r_cells : r_cells + 1]
     near = ndimage.binary_dilation(flooded, structure=(xx**2 + yy**2) <= r_cells**2)
     inv = ~layers.transform
     hits = []
@@ -42,7 +44,7 @@ def series_skill(model: pd.Series, obs: pd.Series) -> dict:
     df = pd.concat({"m": model, "o": obs}, axis=1).dropna()
     if len(df) < 3:
         return {"n": len(df), "mae": float("nan"), "bias": float("nan"), "r": float("nan"), "peak_lag_h": float("nan")}
-    lag = (df["m"].idxmax() - df["o"].idxmax())
+    lag = df["m"].idxmax() - df["o"].idxmax()
     return {
         "n": len(df),
         "mae": float((df["m"] - df["o"]).abs().mean()),

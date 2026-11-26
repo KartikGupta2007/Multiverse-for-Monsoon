@@ -1,9 +1,11 @@
 """Worked example for the brief: a shock -> impact numbers, from our own model (not observations).
 
-Usage (from multiverse/):  python -m impact.worked_example [--window monsoon_onset] [--shock weak_arabian_wind] [--steps 10]
+Usage (from multiverse/):
+  python -m impact.worked_example [--window monsoon_onset] [--shock weak_arabian_wind] [--steps 10]
 Takes a rule-picked validation window (eval.windows), runs the model twice (no shock, shock), and prints the impact
 modules' numbers on India's land cells (regions.mask("india_land")) for both runs and the difference.
 """
+
 import argparse
 
 import numpy as np
@@ -13,7 +15,10 @@ from monsoon import regions, rollout
 
 from . import crop_water_stress, heat_stress, heavy_rain
 
-SHOCKS = {"weak_arabian_wind": {"name": "weak_arabian_wind", "factor": 0.6}, "warm_bay": {"name": "warm_bay", "dK": 3.0}}
+SHOCKS = {
+    "weak_arabian_wind": {"name": "weak_arabian_wind", "factor": 0.6},
+    "warm_bay": {"name": "warm_bay", "dK": 3.0},
+}
 
 
 def summary(roll, init, doy, land, west):

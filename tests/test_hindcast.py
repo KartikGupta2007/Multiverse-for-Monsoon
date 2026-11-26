@@ -1,10 +1,11 @@
+from types import SimpleNamespace
+
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
 from affine import Affine
 from shapely.geometry import Point
-from types import SimpleNamespace
 
 from twin import hindcast
 
@@ -16,7 +17,10 @@ def test_flood_skill_pod():
     depth = np.zeros((50, 50))
     depth[20:25, 20:25] = 1.0
     layers = SimpleNamespace(transform=TR, cell_area_m2=900.0)
-    pt = lambda r, c: Point(77.5 + (c + 0.5) * D, 13.0 - (r + 0.5) * D)
+
+    def pt(r, c):
+        return Point(77.5 + (c + 0.5) * D, 13.0 - (r + 0.5) * D)
+
     obs = gpd.GeoDataFrame(geometry=[pt(22, 22), pt(22, 30), pt(45, 45)], crs="EPSG:4326")
     s = hindcast.flood_skill(depth, layers, obs, radius_m=250)  # ~8 cells radius
     assert s["hit"] == [True, True, False]

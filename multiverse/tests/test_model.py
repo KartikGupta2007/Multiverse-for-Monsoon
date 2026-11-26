@@ -11,7 +11,7 @@ def _norm():
 def test_norm_round_trip_and_rain_log():
     n = _norm()
     x = np.zeros((6, 2, 2), np.float32)
-    x[0], x[1], x[4], x[5] = 310.0, np.e - 1, 101000.0, 40.0   # log1p(e - 1) = 1 -> (1 - 1) / 1 = 0
+    x[0], x[1], x[4], x[5] = 310.0, np.e - 1, 101000.0, 40.0  # log1p(e - 1) = 1 -> (1 - 1) / 1 = 0
     z = n.to_model(x)
     assert np.allclose(z[0], 1.0) and np.allclose(z[1], 0.0) and np.allclose(z[4], 1.0) and np.allclose(z[5], 1.0)
     back = n.to_phys_t(torch.tensor(z)).numpy()
@@ -52,6 +52,7 @@ def test_one_step_reach_is_limited_to_depth_cells():
 
 def test_loss_fn_weights_and_variance_term():
     from monsoon.train import loss_fn
+
     n = Norm(mean=[0] * 6, std=[1] * 6)
     w = torch.ones(32, 1)
     y = torch.zeros(1, 1, 6, 32, 36)
@@ -62,10 +63,13 @@ def test_loss_fn_weights_and_variance_term():
     assert abs(loss_fn(pred, y, w, n, {**base, "tp_weight": 3.0}).item() - 3 / 6) < 1e-6
     y2 = y.clone()
     y2[..., 1, :, :] = 5.0  # log1p(10) = 2.40 < 5 -> every cell is heavy -> rain error weighted (1 + 2)
-    pred2 = y2.clone(); pred2[..., 1, :, :] = 4.0
+    pred2 = y2.clone()
+    pred2[..., 1, :, :] = 4.0
     assert abs(loss_fn(pred2, y2, w, n, {**base, "heavy_weight": 2.0}).item() - 3 / 6) < 1e-6
-    yv = torch.zeros_like(y); yv[..., 0, :16, :] = 1.0  # truth has spatial std, prediction is flat
-    flat = torch.full_like(y, 0.0); flat[..., 0, :, :] = 0.5
+    yv = torch.zeros_like(y)
+    yv[..., 0, :16, :] = 1.0  # truth has spatial std, prediction is flat
+    flat = torch.full_like(y, 0.0)
+    flat[..., 0, :, :] = 0.5
     assert loss_fn(flat, yv, w, n, {**base, "var_weight": 1.0}).item() > loss_fn(flat, yv, w, n, base).item()
 
 

@@ -2,6 +2,7 @@
 
 Screening model: linear LST response to surface layers, not an urban canopy / energy-balance model.
 """
+
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
@@ -10,10 +11,10 @@ WATER = 80  # ESA WorldCover permanent water
 # rough: hot-season daytime LST sensitivities (urban heat island literature); replace with fit_coefs()
 # on MODIS/INSAT LST vs the city layers. "water" = water cell vs a fully built cell (imperv 1, ndvi 0, albedo 0).
 DEFAULT_COEFS = {
-    "ndvi": -10.0,    # °C per unit NDVI
-    "imperv": 6.0,    # °C for imperv 0 -> 1
+    "ndvi": -10.0,  # °C per unit NDVI
+    "imperv": 6.0,  # °C for imperv 0 -> 1
     "albedo": -15.0,  # °C per unit albedo (+0.1 -> -1.5 °C)
-    "water": -12.0,   # °C water vs built
+    "water": -12.0,  # °C water vs built
     "fitted": False,
 }
 
@@ -42,9 +43,14 @@ def fit_coefs(lst, layers):
     X = X[ok] if has_water else X[ok][:, :4]
     beta, *_ = np.linalg.lstsq(X, y[ok], rcond=None)
     # water LST = b0 + w; built reference = b0 + imperv coef -> "water vs built" = w - imperv coef
-    return {"ndvi": beta[1], "imperv": beta[2], "albedo": beta[3],
-            "water": beta[4] - beta[2] if has_water else DEFAULT_COEFS["water"],
-            "fitted": True, "n": int(ok.sum())}
+    return {
+        "ndvi": beta[1],
+        "imperv": beta[2],
+        "albedo": beta[3],
+        "water": beta[4] - beta[2] if has_water else DEFAULT_COEFS["water"],
+        "fitted": True,
+        "n": int(ok.sum()),
+    }
 
 
 def lst_delta(before, after, coefs=DEFAULT_COEFS):
@@ -69,8 +75,17 @@ def heat_index(t_c, rh):
     T = np.asarray(t_c, float) * 1.8 + 32
     RH = np.asarray(rh, float)
     simple = 0.5 * (T + 61.0 + (T - 68.0) * 1.2 + RH * 0.094)
-    full = (-42.379 + 2.04901523 * T + 10.14333127 * RH - 0.22475541 * T * RH - 0.00683783 * T**2
-            - 0.05481717 * RH**2 + 0.00122874 * T**2 * RH + 0.00085282 * T * RH**2 - 0.00000199 * T**2 * RH**2)
+    full = (
+        -42.379
+        + 2.04901523 * T
+        + 10.14333127 * RH
+        - 0.22475541 * T * RH
+        - 0.00683783 * T**2
+        - 0.05481717 * RH**2
+        + 0.00122874 * T**2 * RH
+        + 0.00085282 * T * RH**2
+        - 0.00000199 * T**2 * RH**2
+    )
     with np.errstate(invalid="ignore"):
         dry = (RH < 13) & (T >= 80) & (T <= 112)
         full = full - np.where(dry, (13 - RH) / 4 * np.sqrt(np.clip(17 - np.abs(T - 95), 0, None) / 17), 0)

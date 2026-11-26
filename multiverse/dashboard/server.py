@@ -5,9 +5,11 @@ Build the site once:   cd dashboard/web && npm ci && npm run build
 
 - The model is reached only through dashboard/client.py (D11); this file never names the model route.
 - City engines come from bridge/ (D5, D12). Weather data only from the kit file, 2005-2021 (D14). No LLM (D18).
-- Missing data answers 424 with a short public note; paths, URLs and commands stay in the server log. Nothing is invented.
+- Missing data answers 424 with a short public note; paths, URLs and commands stay in the server log.
+  Nothing is invented.
 - At startup a background thread pre-loads the kit, the city layers and the default flood run (about 15 s).
 """
+
 from __future__ import annotations
 
 import base64
@@ -47,8 +49,10 @@ app.add_middleware(GZipMiddleware, minimum_size=2000)
 
 CH = ("t2m", "tp", "u10", "v10", "msl", "tcwv")
 BLR = (12.97, 77.59)
-RECEPTORS = {"punjab_delhi": {"Delhi": (77.21, 28.61), "Chandigarh": (76.78, 30.73)},
-             "uttarakhand": {"Haldwani": (79.51, 29.22), "Dehradun": (78.03, 30.32)}}
+RECEPTORS = {
+    "punjab_delhi": {"Delhi": (77.21, 28.61), "Chandigarh": (76.78, 30.73)},
+    "uttarakhand": {"Haldwani": (79.51, 29.22), "Dehradun": (78.03, 30.32)},
+}
 RAMPS = {
     "flood": ["#6cc6ef", "#2f93dc", "#1b67c4", "#0f449f", "#0a2766"],  # shallow water already a clear blue
     "delta": ["#0d5f86", "#7fc0cf", "#f4f6f2", "#f0a35c", "#b5361f"],
@@ -82,7 +86,9 @@ def missing(_: Request, e: Exception):
 @app.exception_handler(requests.Timeout)
 def no_model(_: Request, e: Exception):
     log.warning("model server %s not answering: %s", config.SERVER_URL, e)
-    return JSONResponse({"missing": "The model server is not answering. Please try again in a moment."}, status_code=424)
+    return JSONResponse(
+        {"missing": "The model server is not answering. Please try again in a moment."}, status_code=424
+    )
 
 
 @app.exception_handler(ValueError)
@@ -109,7 +115,7 @@ def raster(z, transform, ramp: str, lo: float, hi: float, hide_below=None, zero_
     blocks = np.nan_to_num(z[:H, :W]).reshape(H // s, s, W // s, s)
     zc = blocks.max((1, 3)) if how == "max" else blocks.mean((1, 3))
     t = np.clip((zc - lo) / max(hi - lo, 1e-9), 0, 1)
-    stops = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in RAMPS[ramp]], float)
+    stops = np.array([[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in RAMPS[ramp]], float)
     xs = np.linspace(0, 1, len(stops))
     rgba = np.zeros((*zc.shape, 4), "uint8")
     for k in range(3):
@@ -124,9 +130,13 @@ def raster(z, transform, ramp: str, lo: float, hi: float, hide_below=None, zero_
     Image.fromarray(rgba, "RGBA").save(buf, "PNG", optimize=True)
     west, north = transform.c, transform.f
     east, south = west + transform.a * W, north + transform.e * H
-    return {"url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
-            "coordinates": [[west, north], [east, north], [east, south], [west, south]],
-            "lo": lo, "hi": hi, "colors": RAMPS[ramp]}
+    return {
+        "url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+        "coordinates": [[west, north], [east, north], [east, south], [west, south]],
+        "lo": lo,
+        "hi": hi,
+        "colors": RAMPS[ramp],
+    }
 
 
 def features(gdf, cols, simplify=0.00005) -> dict:
@@ -140,11 +150,18 @@ def features(gdf, cols, simplify=0.00005) -> dict:
 def kit():
     """(arr float32 [T, 6, 32, 36], times, lat, lon, lsm)."""
     if not config.DATA_PATH.exists():
-        raise FileNotFoundError(f"Kit data not found at {config.DATA_PATH}. Download it (team/DATA_REPORT.md section 1) "
-                                "or set MONSOON_DATA.")
+        raise FileNotFoundError(
+            f"Kit data not found at {config.DATA_PATH}. Download it (team/DATA_REPORT.md section 1) "
+            "or set MONSOON_DATA."
+        )
     ds = data.load(config.DATA_PATH)
-    return (data.to_array(ds), pd.DatetimeIndex(ds.time.values), ds.lat.values, ds.lon.values,
-            data.static(config.DATA_PATH)["lsm"])
+    return (
+        data.to_array(ds),
+        pd.DatetimeIndex(ds.time.values),
+        ds.lat.values,
+        ds.lon.values,
+        data.static(config.DATA_PATH)["lsm"],
+    )
 
 
 def index_of(date: str) -> int:
@@ -161,7 +178,7 @@ def init_window(date: str):
     i = index_of(date)
     if i < 2 or times[i] - times[i - 2] != pd.Timedelta(days=2):
         raise ValueError(f"{date} does not have 3 consecutive observed days before it")
-    return arr[i - 2:i + 1], data.doy_sincos(times[i:i + 1])[0], i
+    return arr[i - 2 : i + 1], data.doy_sincos(times[i : i + 1])[0], i
 
 
 def delta(spec: dict | None, state) -> np.ndarray | None:
@@ -197,10 +214,18 @@ def describe(spec: dict | None) -> str:
         return "zero shock"
     if spec["name"] == "region":
         return f"{spec['region'].replace('_', ' ')} {spec['dK']:+g} K"
-    unit, scale = {"t2m": ("K", 1), "tp": ("mm/day", 1), "u10": ("m/s", 1), "v10": ("m/s", 1), "msl": ("hPa", 0.01),
-                   "tcwv": ("kg/m²", 1)}[spec["channel"]]
-    return (f"{spec['channel']} {spec['amplitude'] * scale:+g} {unit} within {spec['radius_deg']:g}° of "
-            f"{spec['lat']:.1f}°N {spec['lon']:.1f}°E")
+    unit, scale = {
+        "t2m": ("K", 1),
+        "tp": ("mm/day", 1),
+        "u10": ("m/s", 1),
+        "v10": ("m/s", 1),
+        "msl": ("hPa", 0.01),
+        "tcwv": ("kg/m²", 1),
+    }[spec["channel"]]
+    return (
+        f"{spec['channel']} {spec['amplitude'] * scale:+g} {unit} within {spec['radius_deg']:g}° of "
+        f"{spec['lat']:.1f}°N {spec['lon']:.1f}°E"
+    )
 
 
 @lru_cache(128)
@@ -244,8 +269,20 @@ def runs(r: Run):
     d = delta(spec, init[-1])
     if d is not None:
         init_m[-1] = init_m[-1] + d
-    return dict(date=date, steps=steps, spec=spec, init=init, init_m=init_m, doy=doy, i=i, prime=prime, multi=multi,
-                zero=zero, ms_prime=ms_p, ms_multi=ms_m)
+    return dict(
+        date=date,
+        steps=steps,
+        spec=spec,
+        init=init,
+        init_m=init_m,
+        doy=doy,
+        i=i,
+        prime=prime,
+        multi=multi,
+        zero=zero,
+        ms_prime=ms_p,
+        ms_multi=ms_m,
+    )
 
 
 @lru_cache(1)
@@ -261,24 +298,38 @@ def status():
     except requests.RequestException:
         h = None
     city = Path(__import__("bridge.engines.config", fromlist=["PROCESSED"]).PROCESSED) / "blr_layers"
-    return {"model": h, "checks": [
-        {"name": "Model server", "detail": h["model_name"] if h else "not answering", "ready": bool(h)},
-        {"name": "Kit data", "detail": "india_climate_train.nc, 2005–2021", "ready": config.DATA_PATH.exists()},
-        {"name": "Bengaluru layers", "detail": "Elevation, land cover, drains, lakes", "ready": city.exists()},
-    ]}
+    return {
+        "model": h,
+        "checks": [
+            {"name": "Model server", "detail": h["model_name"] if h else "not answering", "ready": bool(h)},
+            {"name": "Kit data", "detail": "india_climate_train.nc, 2005–2021", "ready": config.DATA_PATH.exists()},
+            {"name": "Bengaluru layers", "detail": "Elevation, land cover, drains, lakes", "ready": city.exists()},
+        ],
+    }
 
 
 @app.get("/api/days")
 def days():
     from eval.windows import interesting_days
+
     _, times, lat, lon, _ = kit()
     out = {}
     for split in ("val", "test", "train"):
-        out[split] = [{"type": p["type"], "label": p["label"],
-                       "date": str((pd.Timestamp(p["event_day"]) - pd.Timedelta(days=1)).date())}
-                      for p in interesting_days(split)]
-    return {"first": str(times[2].date()), "last": str(times[-1].date()), "interesting": out,
-            "lat": lat.tolist(), "lon": lon.tolist()}
+        out[split] = [
+            {
+                "type": p["type"],
+                "label": p["label"],
+                "date": str((pd.Timestamp(p["event_day"]) - pd.Timedelta(days=1)).date()),
+            }
+            for p in interesting_days(split)
+        ]
+    return {
+        "first": str(times[2].date()),
+        "last": str(times[-1].date()),
+        "interesting": out,
+        "lat": lat.tolist(),
+        "lon": lon.tolist(),
+    }
 
 
 class Text(BaseModel):
@@ -297,8 +348,9 @@ def what_if(body: Text):
 # ---------------------------------------------------------------- twin: Prime vs Multiverse
 @app.post("/api/twin")
 def twin(r: Run):
-    from team.kit.monsoon_r1.scoring import rmse_lat
     from eval.metrics import shock_response
+    from team.kit.monsoon_r1.scoring import rmse_lat
+
     R = runs(r)
     arr, times, lat, lon, lsm = kit()
     init, prime, multi, steps, i = R["init"], R["prime"], R["multi"], R["steps"], R["i"]
@@ -310,43 +362,68 @@ def twin(r: Run):
     truth = None
     j = i + steps
     if j < len(times) and times[j] - times[i] == pd.Timedelta(days=steps):
-        obs = arr[i + 1:j + 1]
+        obs = arr[i + 1 : j + 1]
         pers = np.repeat(init[-1:], steps, axis=0)
-        truth = {"obs": b64(obs), "rmse_model": [rmse_lat(prime[n], obs[n]).tolist() for n in range(steps)],
-                 "rmse_persist": [rmse_lat(pers[n], obs[n]).tolist() for n in range(steps)]}
+        truth = {
+            "obs": b64(obs),
+            "rmse_model": [rmse_lat(prime[n], obs[n]).tolist() for n in range(steps)],
+            "rmse_persist": [rmse_lat(pers[n], obs[n]).tolist() for n in range(steps)],
+        }
     mn, mx = prime.min(axis=(0, 2, 3)), prime.max(axis=(0, 2, 3))
     sd0 = init[-1].std(axis=(1, 2))
     blur = prime[-1].std(axis=(1, 2)) / np.maximum(sd0, 1e-9)
     dq = np.diff(np.concatenate([init[-1:, 5], prime[:, 5]]), axis=0).ravel()
-    health = {"finite": bool(np.isfinite(prime).all()), "min": mn.tolist(), "max": mx.tolist(),
-              "in_bounds": bool(((mn >= BOUNDS[:, 0]) & (mx <= BOUNDS[:, 1])).all()), "blur": blur.tolist(),
-              "drift": ((prime.mean(axis=(2, 3)) - init[-1].mean(axis=(1, 2))) / np.maximum(sd0, 1e-9)).tolist(),
-              "rain_vs_moisture": num(np.corrcoef(prime[:, 1].ravel(), dq)[0, 1], 2)}
+    health = {
+        "finite": bool(np.isfinite(prime).all()),
+        "min": mn.tolist(),
+        "max": mx.tolist(),
+        "in_bounds": bool(((mn >= BOUNDS[:, 0]) & (mx <= BOUNDS[:, 1])).all()),
+        "blur": blur.tolist(),
+        "drift": ((prime.mean(axis=(2, 3)) - init[-1].mean(axis=(1, 2))) / np.maximum(sd0, 1e-9)).tolist(),
+        "rain_vs_moisture": num(np.corrcoef(prime[:, 1].ravel(), dq)[0, 1], 2),
+    }
     if truth is not None:
-        ob = arr[i:j + 1]
+        ob = arr[i : j + 1]
         health["rain_vs_moisture_obs"] = num(np.corrcoef(ob[1:, 1].ravel(), np.diff(ob[:, 5], axis=0).ravel())[0, 1], 2)
-    return {"date": R["date"], "steps": steps, "spec": R["spec"], "describe": describe(R["spec"]),
-            "model": model_name(), "ms_prime": num(R["ms_prime"], 1), "ms_multi": num(R["ms_multi"], 1),
-            "zero_max": float(np.abs(R["zero"] - prime).max()),
-            "lat": lat.tolist(), "lon": lon.tolist(), "lsm": b64(lsm),
-            "prime": b64(np.concatenate([init[-1:], prime])), "multi": b64(np.concatenate([R["init_m"][-1:], multi])),
-            "area": b64(area.astype("float32")) if area is not None else None,
-            "spread": spread, "truth": truth, "health": health}
+    return {
+        "date": R["date"],
+        "steps": steps,
+        "spec": R["spec"],
+        "describe": describe(R["spec"]),
+        "model": model_name(),
+        "ms_prime": num(R["ms_prime"], 1),
+        "ms_multi": num(R["ms_multi"], 1),
+        "zero_max": float(np.abs(R["zero"] - prime).max()),
+        "lat": lat.tolist(),
+        "lon": lon.tolist(),
+        "lsm": b64(lsm),
+        "prime": b64(np.concatenate([init[-1:], prime])),
+        "multi": b64(np.concatenate([R["init_m"][-1:], multi])),
+        "area": b64(area.astype("float32")) if area is not None else None,
+        "spread": spread,
+        "truth": truth,
+        "health": health,
+    }
 
 
 @app.post("/api/impact")
 def impact(r: Run):
     from impact import crop_water_stress, heat_stress, heavy_rain
+
     R = runs(r)
     land = regions.mask("india_land")
     out = {}
     for key, roll, init in (("prime", R["prime"], R["init"]), ("multi", R["multi"], R["init_m"])):
         h, rn, c = heat_stress(roll, init, R["doy"]), heavy_rain(roll), crop_water_stress(roll, init, R["doy"])
-        out[key] = {"heatwave": (h["heatwave"] & land).sum((1, 2)).tolist(),
-                    "humid": (h["humid_heat_danger"] & land).sum((1, 2)).tolist(),
-                    "rain10": rn["rain_gt10"].sum((1, 2)).tolist(),
-                    "stress": [num(v, 3) for v in np.nanmean(c["stress"], axis=(1, 2))],
-                    "feels": b64(h["apparent_temp_c"]), "acc3": b64(rn["acc3_mm"]), "crop": b64(c["stress"])}
+        out[key] = {
+            "heatwave": (h["heatwave"] & land).sum((1, 2)).tolist(),
+            "humid": (h["humid_heat_danger"] & land).sum((1, 2)).tolist(),
+            "rain10": rn["rain_gt10"].sum((1, 2)).tolist(),
+            "stress": [num(v, 3) for v in np.nanmean(c["stress"], axis=(1, 2))],
+            "feels": b64(h["apparent_temp_c"]),
+            "acc3": b64(rn["acc3_mm"]),
+            "crop": b64(c["stress"]),
+        }
     return {"describe": describe(R["spec"]), "steps": R["steps"], **out}
 
 
@@ -399,8 +476,15 @@ def observed(date: str):
     arr, times, lat, lon, lsm = kit()
     i = index_of(date)
     v = arr[i]
-    return {"date": str(times[i].date()), "lat": lat.tolist(), "lon": lon.tolist(), "fields": b64(v),
-            "mean": v.mean(axis=(1, 2)).tolist(), "min": v.min(axis=(1, 2)).tolist(), "max": v.max(axis=(1, 2)).tolist()}
+    return {
+        "date": str(times[i].date()),
+        "lat": lat.tolist(),
+        "lon": lon.tolist(),
+        "fields": b64(v),
+        "mean": v.mean(axis=(1, 2)).tolist(),
+        "min": v.min(axis=(1, 2)).tolist(),
+        "max": v.max(axis=(1, 2)).tolist(),
+    }
 
 
 @app.get("/api/observed/point")
@@ -409,8 +493,12 @@ def observed_point(date: str, lat: float, lon: float):
     i = index_of(date)
     a, b = int(np.abs(la - lat).argmin()), int(np.abs(lo - lon).argmin())
     k = slice(max(0, i - 6), i + 1)
-    return {"lat": float(la[a]), "lon": float(lo[b]), "time": [str(t.date()) for t in times[k]],
-            "values": arr[k, :, a, b].T.tolist()}
+    return {
+        "lat": float(la[a]),
+        "lon": float(lo[b]),
+        "time": [str(t.date()) for t in times[k]],
+        "values": arr[k, :, a, b].T.tolist(),
+    }
 
 
 # ---------------------------------------------------------------- self-correction and chance maps
@@ -428,67 +516,92 @@ class Assim(Run):
 @app.post("/api/assimilate")
 def assimilate(r: Assim):
     from bridge import sim
+
     date, steps, _ = resolve(r)
     init, doy, _ = init_window(date)
     prime, _ = call(date, steps, "null")
     fixed_init = sim.assimilate(init, [r.obs.model_dump()])
     fixed, ms = client.simulate(config.SERVER_URL, fixed_init, doy, steps, timeout=config.TIMEOUT_S)
     k = CH.index(r.obs.channel)
-    return {"ms": num(ms, 1), "before": b64(np.concatenate([init[-1:, k], prime[:, k]])),
-            "after": b64(np.concatenate([fixed_init[-1:, k], fixed[:, k]]))}
+    return {
+        "ms": num(ms, 1),
+        "before": b64(np.concatenate([init[-1:, k], prime[:, k]])),
+        "after": b64(np.concatenate([fixed_init[-1:, k], fixed[:, k]])),
+    }
 
 
 @lru_cache(8)
 def _chance(date: str, steps: int, spec_json: str) -> dict:
     from bridge import sim
+
     init, doy, _ = init_window(date)
     d = delta(json.loads(spec_json), init[-1])
     base = init.copy()
     if d is not None:
         base[-1] = base[-1] + d
-    e = sim.ensemble(lambda a, b, c, p: client.simulate(config.SERVER_URL, a, b, c, p, timeout=config.TIMEOUT_S)[0],
-                     base, doy, steps, n=10)
+    e = sim.ensemble(
+        lambda a, b, c, p: client.simulate(config.SERVER_URL, a, b, c, p, timeout=config.TIMEOUT_S)[0],
+        base,
+        doy,
+        steps,
+        n=10,
+    )
     return {"chance": e["chance"]["tp>10mm"], "members": e["members"]}
 
 
 @app.post("/api/chance")
 def chance(r: Run):
     from bridge import sim
+
     date, steps, spec = resolve(r)
     cp, cm = _chance(date, steps, "null"), _chance(date, steps, json.dumps(spec, sort_keys=True))
     pp = sim.people_affected(cp["members"][0][:, 1] > 10.0)["per_day"]
     pm = sim.people_affected(cm["members"][0][:, 1] > 10.0)["per_day"]
-    return {"prime": b64(cp["chance"]), "multi": b64(cm["chance"]),
-            "people_prime": np.asarray(pp).tolist(), "people_multi": np.asarray(pm).tolist()}
+    return {
+        "prime": b64(cp["chance"]),
+        "multi": b64(cm["chance"]),
+        "people_prime": np.asarray(pp).tolist(),
+        "people_multi": np.asarray(pm).tolist(),
+    }
 
 
 # ---------------------------------------------------------------- Bengaluru: the twin's own rain, and the flood engine
 def city():
     from bridge.city import _city  # one cached city load (about a minute cold) shared with bridge.city
+
     return _city("blr")[0]
 
 
 def hydro():
     from bridge.city import _city
+
     return _city("blr")[1]
 
 
 @lru_cache(16)
 def flood_ensemble(rain: float, hours: float, lake_fill: float = 0.0, n: int = 30):
     from bridge.engines import flood, risk
-    return risk.ensemble(flood.run, n=n, layers=city(), hydro=hydro(), rain_mm=rain, duration_h=hours,
-                         lake_fill=lake_fill)
+
+    return risk.ensemble(
+        flood.run, n=n, layers=city(), hydro=hydro(), rain_mm=rain, duration_h=hours, lake_fill=lake_fill
+    )
 
 
 @app.post("/api/city/rain")
 def city_rain(r: Run):
     """The twin's rain in Bengaluru's 1-degree cell: 3 input days, then every forecast day (mm/day)."""
     from bridge.city import city_rain_series, lake_fill
+
     R = runs(r)
     sp, sm = city_rain_series(R["prime"], R["init"]), city_rain_series(R["multi"], R["init_m"])
-    return {"prime": sp.tolist(), "multi": sm.tolist(), "steps": R["steps"], "describe": describe(R["spec"]),
-            "lake_prime": [lake_fill(sp, d) for d in range(1, R["steps"] + 1)],
-            "lake_multi": [lake_fill(sm, d) for d in range(1, R["steps"] + 1)]}
+    return {
+        "prime": sp.tolist(),
+        "multi": sm.tolist(),
+        "steps": R["steps"],
+        "describe": describe(R["spec"]),
+        "lake_prime": [lake_fill(sp, d) for d in range(1, R["steps"] + 1)],
+        "lake_multi": [lake_fill(sm, d) for d in range(1, R["steps"] + 1)],
+    }
 
 
 class CityTwin(Run):
@@ -500,22 +613,30 @@ class CityTwin(Run):
 def _flood_view(rain: float, hours: float, fill: float) -> dict:
     from bridge.engines import risk
     from bridge.engines.flood import HOTSPOT_DEPTH_M
+
     L = city()
     prob, depth = flood_ensemble(round(rain, 1), hours, round(fill, 2), 10)
     ha = L.cell_area_m2 / 1e4
     exp = risk.exposure(depth, L)
-    return {"rain_mm": num(rain, 1), "lake_fill": num(fill, 2),
-            "deep_ha": num(np.nansum(depth > HOTSPOT_DEPTH_M) * ha, 0), "likely_ha": num(np.nansum(prob >= 0.5) * ha, 0),
-            "max_depth": num(np.nanmax(depth), 2), "people": exp["people"], "buildings": exp["buildings"],
-            "n_hotspots": len(risk.hotspot_clusters(prob, L)),
-            "prob": raster(prob, L.transform, "flood", 0, 1, hide_below=0.05),
-            "depth": raster(depth, L.transform, "flood", 0, 1.0, hide_below=0.05)}
+    return {
+        "rain_mm": num(rain, 1),
+        "lake_fill": num(fill, 2),
+        "deep_ha": num(np.nansum(depth > HOTSPOT_DEPTH_M) * ha, 0),
+        "likely_ha": num(np.nansum(prob >= 0.5) * ha, 0),
+        "max_depth": num(np.nanmax(depth), 2),
+        "people": exp["people"],
+        "buildings": exp["buildings"],
+        "n_hotspots": len(risk.hotspot_clusters(prob, L)),
+        "prob": raster(prob, L.transform, "flood", 0, 1, hide_below=0.05),
+        "depth": raster(depth, L.transform, "flood", 0, 1.0, hide_below=0.05),
+    }
 
 
 @app.post("/api/city/twin")
 def city_twin(r: CityTwin):
     """Day `day` of both timelines through the Bengaluru flood and heat engines (bridge/)."""
     from bridge.city import city_heat, city_rain_series, lake_fill
+
     R = runs(r)
     day = min(r.day, R["steps"])
     out = {}
@@ -525,8 +646,13 @@ def city_twin(r: CityTwin):
         h = city_heat(roll, init, day)
         f["t_cell_c"] = num(h["t_cell_c"], 2)
         f["hot_people"] = h["hottest_10pct_people"]
-        f["heat"] = raster(h["t_map_c"], h["transform"], "heat", float(np.nanpercentile(h["t_map_c"], 1)),
-                           float(np.nanpercentile(h["t_map_c"], 99)))
+        f["heat"] = raster(
+            h["t_map_c"],
+            h["transform"],
+            "heat",
+            float(np.nanpercentile(h["t_map_c"], 1)),
+            float(np.nanpercentile(h["t_map_c"], 99)),
+        )
         out[key] = f
     return {"day": day, "factor": r.factor, "describe": describe(R["spec"]), **out}
 
@@ -535,16 +661,22 @@ def city_twin(r: CityTwin):
 @app.get("/api/city/vectors")
 def city_vectors():
     from bridge.engines import config as EC
+
     L = city()
     named = L.assets[L.assets["name"].notna()]
-    return {"bbox": list(EC.BBOX["blr"]), "lakes": features(L.lakes, ["id", "name"]),
-            "drains": features(L.drains, ["id", "name", "kind", "width_m"]), "assets": features(named, ["name", "type"])}
+    return {
+        "bbox": list(EC.BBOX["blr"]),
+        "lakes": features(L.lakes, ["id", "name"]),
+        "drains": features(L.drains, ["id", "name", "kind", "width_m"]),
+        "assets": features(named, ["name", "type"]),
+    }
 
 
 @app.get("/api/city/flood")
 def city_flood(rain: float, hours: float):
     from bridge.engines import risk
     from bridge.engines.flood import HOTSPOT_DEPTH_M
+
     if not (0 <= rain <= 1000 and 1 <= hours <= 240):
         raise ValueError("rain 0-1000 mm, hours 1-240")
     L = city()
@@ -552,22 +684,28 @@ def city_flood(rain: float, hours: float):
     hot = risk.hotspot_clusters(prob, L)
     ha = L.cell_area_m2 / 1e4
     dmax = max(float(np.nanpercentile(depth[depth > 0], 99)) if (depth > 0).any() else 0.0, 0.3)
-    return {"prob": raster(prob, L.transform, "flood", 0, 1, hide_below=0.05),
-            "depth": raster(depth, L.transform, "flood", 0, dmax, hide_below=0.05),
-            "likely_ha": num(np.nansum(prob >= 0.5) * ha, 0), "deep_ha": num(np.nansum(depth > HOTSPOT_DEPTH_M) * ha, 0),
-            "max_depth": num(np.nanmax(depth), 2), "threshold_m": HOTSPOT_DEPTH_M, "n_hotspots": len(hot),
-            "hotspots": features(hot, ["area_ha", "max_prob", "lon", "lat", "nearest_asset"], 0.0001)}
+    return {
+        "prob": raster(prob, L.transform, "flood", 0, 1, hide_below=0.05),
+        "depth": raster(depth, L.transform, "flood", 0, dmax, hide_below=0.05),
+        "likely_ha": num(np.nansum(prob >= 0.5) * ha, 0),
+        "deep_ha": num(np.nansum(depth > HOTSPOT_DEPTH_M) * ha, 0),
+        "max_depth": num(np.nanmax(depth), 2),
+        "threshold_m": HOTSPOT_DEPTH_M,
+        "n_hotspots": len(hot),
+        "hotspots": features(hot, ["area_ha", "max_prob", "lon", "lat", "nearest_asset"], 0.0001),
+    }
 
 
 @app.get("/api/city/assets")
 def city_assets(rain: float, hours: float):
     from bridge.engines import risk
+
     L = city()
     prob, depth = flood_ensemble(rain, hours)
     df = risk.assets_at_risk(prob, depth, L)
     pts = L.assets.geometry.representative_point()
-    at = {(n, t): (p.x, p.y) for n, t, p in zip(L.assets["name"], L.assets["type"], pts)}
-    xy = [at.get((n, t), (None, None)) for n, t in zip(df["name"], df["type"])]
+    at = {(n, t): (p.x, p.y) for n, t, p in zip(L.assets["name"], L.assets["type"], pts, strict=False)}
+    xy = [at.get((n, t), (None, None)) for n, t in zip(df["name"], df["type"], strict=False)]
     df["lon"], df["lat"] = [p[0] for p in xy], [p[1] for p in xy]
     return json.loads(df.to_json(orient="records"))
 
@@ -581,8 +719,10 @@ class Scenario(BaseModel):
 @app.post("/api/scenario/run")
 def scenario_run(body: Scenario):
     """Lab: edited Bengaluru vs today's, same storm. Flood (10 storm runs each), surface heat and greenness."""
-    from bridge.engines import flood, heat, land, risk
     from shapely.geometry import shape
+
+    from bridge.engines import flood, heat, land, risk
+
     L = city()
     edits = [{**e, "geom": shape(e["geom"])} if isinstance(e.get("geom"), dict) else e for e in body.edits]
     L2, notes = land.apply_edits(L, edits)
@@ -594,8 +734,10 @@ def scenario_run(body: Scenario):
     green = np.asarray(L2.ndvi, float) - np.asarray(L.ndvi, float)
     hi = max(float(np.nanpercentile(db, 99.5)), 0.5)
     diff = np.nan_to_num(da) - np.nan_to_num(db)
-    maps = {"flood_before": raster(db, L.transform, "flood", 0, hi, hide_below=0.05),
-            "flood_after": raster(da, L.transform, "flood", 0, hi, hide_below=0.05)}
+    maps = {
+        "flood_before": raster(db, L.transform, "flood", 0, hi, hide_below=0.05),
+        "flood_after": raster(da, L.transform, "flood", 0, hi, hide_below=0.05),
+    }
     if np.abs(diff).max() > 0.01:
         lim = max(float(np.abs(diff).max()) * 0.6, 0.1)
         maps["flood_change"] = raster(diff, L.transform, "delta", -lim, lim, zero_clear=0.01, how="mean")
@@ -605,13 +747,22 @@ def scenario_run(body: Scenario):
             maps[key] = raster(z, L.transform, ramp, -lim, lim, zero_clear=0.005, how="mean")
     edited = np.abs(np.nan_to_num(lst)) > 0.005
     table = [
-        {"metric": "Area flooded deeper than 0.3 m (ha)", "before": num(np.nansum(db > flood.HOTSPOT_DEPTH_M) * ha, 0),
-         "after": num(np.nansum(da > flood.HOTSPOT_DEPTH_M) * ha, 0)},
-        {"metric": "Area with a flood chance of 50 % or more (ha)", "before": num(np.nansum(pb >= 0.5) * ha, 0),
-         "after": num(np.nansum(pa >= 0.5) * ha, 0)},
+        {
+            "metric": "Area flooded deeper than 0.3 m (ha)",
+            "before": num(np.nansum(db > flood.HOTSPOT_DEPTH_M) * ha, 0),
+            "after": num(np.nansum(da > flood.HOTSPOT_DEPTH_M) * ha, 0),
+        },
+        {
+            "metric": "Area with a flood chance of 50 % or more (ha)",
+            "before": num(np.nansum(pb >= 0.5) * ha, 0),
+            "after": num(np.nansum(pa >= 0.5) * ha, 0),
+        },
         {"metric": "Deepest water (m)", "before": num(np.nanmax(db), 2), "after": num(np.nanmax(da), 2)},
-        {"metric": "Surface temperature change where land changed (°C)", "before": 0.0,
-         "after": num(np.nanmean(lst[edited]), 2) if edited.any() else 0.0},
+        {
+            "metric": "Surface temperature change where land changed (°C)",
+            "before": 0.0,
+            "after": num(np.nanmean(lst[edited]), 2) if edited.any() else 0.0,
+        },
     ]
     for row in table:
         row["delta"] = None if row["before"] is None or row["after"] is None else round(row["after"] - row["before"], 2)
@@ -647,19 +798,33 @@ class SmokeReq(BaseModel):
 def smoke_run(body: SmokeReq):
     from bridge.engines import config as EC
     from bridge.engines import smoke
-    sources = [{"lon": f.lon, "lat": f.lat, "start_h": 0, "duration_h": f.hours,
-                "pm25_kg": float(smoke.fire_emission_kg(f.area_ha, **smoke.PRESETS[f.fuel]))} for f in body.fires]
+
+    sources = [
+        {
+            "lon": f.lon,
+            "lat": f.lat,
+            "start_h": 0,
+            "duration_h": f.hours,
+            "pm25_kg": float(smoke.fire_emission_kg(f.area_ha, **smoke.PRESETS[f.fuel])),
+        }
+        for f in body.fires
+    ]
     bbox = EC.BBOX[body.region]
     night = None
     if body.twin is not None:
         import xarray as xr
+
         from bridge.city import CITY, _hourly_wind
+
         R = runs(body.twin)
         wind = _hourly_wind(R[body.which], min(body.day, R["steps"]), body.hours)
         hour = (np.arange(1, body.hours + 1) + 5.5) % 24  # IST
         blh = np.where((hour >= 10) & (hour < 17), CITY["smoke_blh_day_m"], CITY["smoke_blh_night_m"])
-        blh_da = xr.DataArray(np.broadcast_to(blh[:, None, None], (body.hours, 2, 2)), dims=("time", "lat", "lon"),
-                              coords={"time": wind.time.values[1:], "lat": [bbox[1], bbox[3]], "lon": [bbox[0], bbox[2]]})
+        blh_da = xr.DataArray(
+            np.broadcast_to(blh[:, None, None], (body.hours, 2, 2)),
+            dims=("time", "lat", "lon"),
+            coords={"time": wind.time.values[1:], "lat": [bbox[1], bbox[3]], "lon": [bbox[0], bbox[2]]},
+        )
         pm = smoke.run(sources, wind, blh_da, bbox, hours=body.hours)
         source = f"the twin's own winds ({'Multiverse' if body.which == 'multi' else 'Timeline Prime'}, day {body.day})"
     else:
@@ -674,16 +839,31 @@ def smoke_run(body: SmokeReq):
 
     frames = pm.isel(time=slice(1, None, 2))
     day_mean = pm.isel(time=slice(0, 24)).mean("time").values
-    return {"w": pm.sizes["lon"], "h": pm.sizes["lat"], "bbox": list(bbox), "n_sources": len(sources), "source": source,
-            "emitted_kg": num(sum(s["pm25_kg"] for s in sources), 0),
-            "hours": [int(i) for i in range(2, 2 * frames.sizes["time"] + 1, 2)],
-            "frames": b64(np.clip(frames.values[:, ::-1] * 10, 0, 65535), "<u2"), "scale": 0.1, "peak": num(pm.max(), 0),
-            "receptors": [{"name": n, "lon": ll[0], "lat": ll[1], "mean": at(pm, ll),
-                           "night": at(night, ll) if night is not None else None,
-                           "aqi": num(smoke.aqi_pm25(np.array([at(pm.isel(time=slice(0, 24)), ll)]))[0], 0),
-                           "series": [num(x, 1) for x in pm.sel(lon=ll[0], lat=ll[1], method="nearest").values]}
-                          for n, ll in RECEPTORS[body.region].items()],
-            "aqi": b64(np.round(smoke.aqi_pm25(day_mean.ravel()).reshape(day_mean.shape))[::-1], "<u2")}
+    return {
+        "w": pm.sizes["lon"],
+        "h": pm.sizes["lat"],
+        "bbox": list(bbox),
+        "n_sources": len(sources),
+        "source": source,
+        "emitted_kg": num(sum(s["pm25_kg"] for s in sources), 0),
+        "hours": [int(i) for i in range(2, 2 * frames.sizes["time"] + 1, 2)],
+        "frames": b64(np.clip(frames.values[:, ::-1] * 10, 0, 65535), "<u2"),
+        "scale": 0.1,
+        "peak": num(pm.max(), 0),
+        "receptors": [
+            {
+                "name": n,
+                "lon": ll[0],
+                "lat": ll[1],
+                "mean": at(pm, ll),
+                "night": at(night, ll) if night is not None else None,
+                "aqi": num(smoke.aqi_pm25(np.array([at(pm.isel(time=slice(0, 24)), ll)]))[0], 0),
+                "series": [num(x, 1) for x in pm.sel(lon=ll[0], lat=ll[1], method="nearest").values],
+            }
+            for n, ll in RECEPTORS[body.region].items()
+        ],
+        "aqi": b64(np.round(smoke.aqi_pm25(day_mean.ravel()).reshape(day_mean.shape))[::-1], "<u2"),
+    }
 
 
 # ---------------------------------------------------------------- past: the wettest Bengaluru week in the kit
@@ -691,12 +871,13 @@ def smoke_run(body: SmokeReq):
 def _wettest():
     """By rule, never by date: the 7 days with the most rain in Bengaluru's 1-degree cell, 2005-2021."""
     from bridge.city import cell_of
+
     arr, times, *_ = kit()
     a, b = cell_of(*BLR)
     rain = pd.Series(arr[:, 1, a, b], index=times)
     week = rain.rolling(7).sum()
     end = week.idxmax()
-    return rain.loc[end - pd.Timedelta(days=6):end]
+    return rain.loc[end - pd.Timedelta(days=6) : end]
 
 
 @app.get("/api/past")
@@ -704,18 +885,30 @@ def past(factor: float = 1.0, hours: float = 5.0):
     if not 1 <= factor <= 8:
         raise ValueError("factor 1-8")
     from bridge.city import CITY
+
     rain = _wettest()
     peak = rain.idxmax()
     prev = rain.loc[:peak].iloc[:-1].sum()
     f = _flood_view(float(rain.max()) * factor, hours, float(np.clip(prev / CITY["lakes_full_after_mm"], 0, 1)))
-    return {"time": [str(t.date()) for t in rain.index], "rain": [num(v, 1) for v in rain.values],
-            "peak": str(peak.date()), "week_mm": num(rain.sum(), 0), "factor": factor, **f}
+    return {
+        "time": [str(t.date()) for t in rain.index],
+        "rain": [num(v, 1) for v in rain.values],
+        "peak": str(peak.date()),
+        "week_mm": num(rain.sum(), 0),
+        "factor": factor,
+        **f,
+    }
 
 
 def _prewarm():
     """Load what the first visitor would otherwise wait for. Each step is optional: no city data, no city warm-up."""
-    for name, step in (("kit", kit), ("city", city), ("hydro", hydro), ("city vectors", city_vectors),
-                       ("flood 150 mm / 24 h", lambda: flood_ensemble(150.0, 24.0))):
+    for name, step in (
+        ("kit", kit),
+        ("city", city),
+        ("hydro", hydro),
+        ("city vectors", city_vectors),
+        ("flood 150 mm / 24 h", lambda: flood_ensemble(150.0, 24.0)),
+    ):
         try:
             step()
             log.info("prewarm: %s ready", name)

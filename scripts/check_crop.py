@@ -4,6 +4,7 @@
 Rice sown 15 June, season to 30 Sept, observed IMD data. Writes outputs/crop_check.json.
 Usage: .venv/bin/python scripts/check_crop.py
 """
+
 import json
 import sys
 from pathlib import Path

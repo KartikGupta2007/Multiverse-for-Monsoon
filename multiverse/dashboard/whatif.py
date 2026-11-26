@@ -7,12 +7,15 @@ parse("Cool the area around Delhi by 3 degrees and run 15 days")
 parse("no change")                                  -> {"name": "zero"}
 Anything unclear returns None, and the dashboard shows HINT.
 """
+
 import re
 
 from monsoon import regions
 
-HINT = ('Try: "Warm the Bay of Bengal by 2 degrees", "Weaken the Arabian Sea winds by 30%", '
-        '"Cool the area around Delhi by 3 degrees and run 15 days", or "no change".')
+HINT = (
+    'Try: "Warm the Bay of Bengal by 2 degrees", "Weaken the Arabian Sea winds by 30%", '
+    '"Cool the area around Delhi by 3 degrees and run 15 days", or "no change".'
+)
 
 MAX_STEPS = 30
 DEFAULT_RADIUS_DEG = 3.0
@@ -20,12 +23,30 @@ KM_PER_DEG = 111.0
 
 # City centres (static coordinates, not weather data), rounded to 0.1 degree.
 PLACES = {
-    "delhi": (28.6, 77.2), "mumbai": (19.1, 72.9), "bombay": (19.1, 72.9), "kolkata": (22.6, 88.4),
-    "calcutta": (22.6, 88.4), "chennai": (13.1, 80.3), "madras": (13.1, 80.3), "bengaluru": (13.0, 77.6),
-    "bangalore": (13.0, 77.6), "hyderabad": (17.4, 78.5), "ahmedabad": (23.0, 72.6), "pune": (18.5, 73.9),
-    "jaipur": (26.9, 75.8), "lucknow": (26.8, 80.9), "patna": (25.6, 85.1), "bhopal": (23.3, 77.4),
-    "nagpur": (21.1, 79.1), "guwahati": (26.1, 91.7), "kochi": (9.9, 76.3), "bhubaneswar": (20.3, 85.8),
-    "chandigarh": (30.7, 76.8), "srinagar": (34.1, 74.8), "goa": (15.5, 73.8), "thiruvananthapuram": (8.5, 76.9),
+    "delhi": (28.6, 77.2),
+    "mumbai": (19.1, 72.9),
+    "bombay": (19.1, 72.9),
+    "kolkata": (22.6, 88.4),
+    "calcutta": (22.6, 88.4),
+    "chennai": (13.1, 80.3),
+    "madras": (13.1, 80.3),
+    "bengaluru": (13.0, 77.6),
+    "bangalore": (13.0, 77.6),
+    "hyderabad": (17.4, 78.5),
+    "ahmedabad": (23.0, 72.6),
+    "pune": (18.5, 73.9),
+    "jaipur": (26.9, 75.8),
+    "lucknow": (26.8, 80.9),
+    "patna": (25.6, 85.1),
+    "bhopal": (23.3, 77.4),
+    "nagpur": (21.1, 79.1),
+    "guwahati": (26.1, 91.7),
+    "kochi": (9.9, 76.3),
+    "bhubaneswar": (20.3, 85.8),
+    "chandigarh": (30.7, 76.8),
+    "srinagar": (34.1, 74.8),
+    "goa": (15.5, 73.8),
+    "thiruvananthapuram": (8.5, 76.9),
 }
 
 
@@ -35,9 +56,11 @@ def _box(b):
     return (lat0 + lat1) / 2, (lon0 + lon1) / 2, max(lat1 - lat0, lon1 - lon0) / 2
 
 
-SEAS = {"bay of bengal": ("bay", _box(regions.BOX_BAY_OF_BENGAL)),
-        "the bay": ("bay", _box(regions.BOX_BAY_OF_BENGAL)),
-        "arabian sea": ("arabian", _box(regions.BOX_ARABIAN_SEA))}
+SEAS = {
+    "bay of bengal": ("bay", _box(regions.BOX_BAY_OF_BENGAL)),
+    "the bay": ("bay", _box(regions.BOX_BAY_OF_BENGAL)),
+    "arabian sea": ("arabian", _box(regions.BOX_ARABIAN_SEA)),
+}
 
 CHANNEL_WORDS = [  # first match wins, so "water vapour" is found before plain "water"
     ("tcwv", r"moisture|humidity|humid|water vapou?r|vapou?r"),
@@ -47,8 +70,10 @@ CHANNEL_WORDS = [  # first match wins, so "water vapour" is found before plain "
     ("t2m", r"temperatures?|temp|warm\w*|heat\w*|hotter|hot|cool\w*|colder|cold|chill\w*"),
 ]
 UP = r"warm\w*|heat\w*|hotter|increase\w*|rais\w*|more|add\w*|boost\w*|strengthen\w*|stronger|wetter|higher|intensif\w*"
-DOWN = (r"cool\w*|colder|chill\w*|decrease\w*|reduc\w*|lower\w*|less|weaken\w*|weaker|drier|cut\w*|slow\w*|"
-        r"calm\w*|lessen\w*|halve\w*|drop\w*")
+DOWN = (
+    r"cool\w*|colder|chill\w*|decrease\w*|reduc\w*|lower\w*|less|weaken\w*|weaker|drier|cut\w*|slow\w*|"
+    r"calm\w*|lessen\w*|halve\w*|drop\w*"
+)
 NUM = r"[+-]?\d+(?:\.\d+)?"
 
 
@@ -62,7 +87,7 @@ def _norm(text: str) -> str:
 def _take(pattern: str, t: str):
     """First match of pattern and the text with it blanked out (so its numbers are not read twice)."""
     m = re.search(pattern, t)
-    return (m, t[:m.start()] + " " + t[m.end():]) if m else (None, t)
+    return (m, t[: m.start()] + " " + t[m.end() :]) if m else (None, t)
 
 
 def parse(text: str) -> dict | None:
@@ -73,7 +98,7 @@ def parse(text: str) -> dict | None:
         return {"name": "zero"}
 
     spec = {}
-    m, t = _take(rf"\b(?:run|simulate|forecast|for|over)\s+(?:the next\s+|for\s+)?(\d+)\s+days?\b", t)
+    m, t = _take(r"\b(?:run|simulate|forecast|for|over)\s+(?:the next\s+|for\s+)?(\d+)\s+days?\b", t)
     if m:
         n = int(m.group(1))
         if not 1 <= n <= MAX_STEPS:
@@ -124,7 +149,7 @@ def parse(text: str) -> dict | None:
         return None
     if amount is not None:
         signed = nums[0].group(1)[0] in "+-"
-        if direction == 0:            # neutral verb ("change ... by -1.5"): the number's own sign decides
+        if direction == 0:  # neutral verb ("change ... by -1.5"): the number's own sign decides
             direction = -1 if amount < 0 else 1
         elif signed and (amount < 0) == (direction > 0):
             return None  # "warm by -2": the verb and the sign disagree
@@ -154,7 +179,14 @@ def parse(text: str) -> dict | None:
         return None
     if channel == "msl" and unit not in ("hpa", ""):
         return None
-    amp = amount * 100.0 if channel == "msl" else amount   # hPa in the sentence, Pa in the spec
+    amp = amount * 100.0 if channel == "msl" else amount  # hPa in the sentence, Pa in the spec
     lat, lon, r0 = where[1]
-    return {"name": "custom", "channel": channel, "lat": float(lat), "lon": float(lon),
-            "radius_deg": float(radius or r0 or DEFAULT_RADIUS_DEG), "amplitude": float(amp), **spec}
+    return {
+        "name": "custom",
+        "channel": channel,
+        "lat": float(lat),
+        "lon": float(lon),
+        "radius_deg": float(radius or r0 or DEFAULT_RADIUS_DEG),
+        "amplitude": float(amp),
+        **spec,
+    }

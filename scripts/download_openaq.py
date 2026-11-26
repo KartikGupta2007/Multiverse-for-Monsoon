@@ -7,15 +7,15 @@ in Feb 2025 (e.g. R K Puram: sensor 35 ends 2018-02-21, sensor 12234787 starts 2
 returns ~nothing for the 2024 events; get those from CPCB CCR instead. It still works for 2025+ / live data.
 Run:  .venv/bin/python -u scripts/download_openaq.py   (from the repo root; safe to re-run)
 """
+
 import csv
 import datetime as dt
 import json
 import time
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-from download_open_data import RAW, source_txt
+from download_open_data import RAW, credential, source_txt
 
 PM25 = 2  # OpenAQ parameter id for pm25 (ug/m3)
 # region: (location query, first day, last day). No station within 25 km of Haldwani, so Uttarakhand uses its whole box.
@@ -40,25 +40,42 @@ def active(loc, first, last):
 
 
 if __name__ == "__main__":
-    env = dict(l.split("=", 1) for l in Path(".env").read_text().splitlines() if "=" in l and not l.startswith("#"))
-    key = env["OPENAQ_API_KEY"].strip()
+    key = credential("OPENAQ_API_KEY")
     for region, (where, first, last) in REGIONS.items():
         out = RAW / "aq" / region / f"openaq_pm25_{region}_{first:%Y%m%d}_{last:%Y%m%d}.csv"
         if out.exists():
             print("have", out)
             continue
-        locs = [l for l in get(key, "locations", parameters_id=PM25, limit=1000, **where) if active(l, first, last)]
+        locs = [
+            loc for loc in get(key, "locations", parameters_id=PM25, limit=1000, **where) if active(loc, first, last)
+        ]
         print(f"{region}: {len(locs)} stations active in {first}..{last}", flush=True)
         rows = []
         for loc in locs:
             for sensor in (s for s in loc["sensors"] if s["parameter"]["id"] == PM25):
                 page = 1
                 while True:
-                    hours = get(key, f"sensors/{sensor['id']}/hours", limit=1000, page=page,
-                                datetime_from=f"{first}T00:00:00Z", datetime_to=f"{last}T23:59:59Z")
-                    rows += [[loc["id"], loc["name"], (loc.get("provider") or {}).get("name"), sensor["id"],
-                              loc["coordinates"]["latitude"], loc["coordinates"]["longitude"],
-                              h["period"]["datetimeFrom"]["utc"], h["value"]] for h in hours]
+                    hours = get(
+                        key,
+                        f"sensors/{sensor['id']}/hours",
+                        limit=1000,
+                        page=page,
+                        datetime_from=f"{first}T00:00:00Z",
+                        datetime_to=f"{last}T23:59:59Z",
+                    )
+                    rows += [
+                        [
+                            loc["id"],
+                            loc["name"],
+                            (loc.get("provider") or {}).get("name"),
+                            sensor["id"],
+                            loc["coordinates"]["latitude"],
+                            loc["coordinates"]["longitude"],
+                            h["period"]["datetimeFrom"]["utc"],
+                            h["value"],
+                        ]
+                        for h in hours
+                    ]
                     if len(hours) < 1000:
                         break
                     page += 1
@@ -69,8 +86,11 @@ if __name__ == "__main__":
             csv.writer(f).writerows([COLS] + rows)
         tmp.rename(out)
         print(f"{out.name}: {len(rows)} hourly values", flush=True)
-    source_txt(RAW / "aq", f"""
+    source_txt(
+        RAW / "aq",
+        f"""
 Source: OpenAQ API v3 (https://api.openaq.org/v3), sensors/<id>/hours, parameter pm25 (ug/m3); data provider mostly CPCB
-Regions: {', '.join(f'{r} = {w} for {a}..{b}' for r, (w, a, b) in REGIONS.items())}
-Only stations that reported inside the window. Times are UTC (IST = UTC + 5:30). Licence: per provider, see OpenAQ.""")
+Regions: {", ".join(f"{r} = {w} for {a}..{b}" for r, (w, a, b) in REGIONS.items())}
+Only stations that reported inside the window. Times are UTC (IST = UTC + 5:30). Licence: per provider, see OpenAQ.""",
+    )
     print("ALL DONE")

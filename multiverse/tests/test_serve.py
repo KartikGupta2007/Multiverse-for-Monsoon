@@ -12,15 +12,19 @@ def client():
 
 def _init():
     x = np.zeros((3, 6, 32, 36), np.float32)
-    x[:, 0] = 300.0          # t2m K
-    x[-1, 1] = 5.0           # tp mm/day on the last day
-    x[:, 4] = 100000.0       # msl Pa
+    x[:, 0] = 300.0  # t2m K
+    x[-1, 1] = 5.0  # tp mm/day on the last day
+    x[:, 4] = 100000.0  # msl Pa
     return x
 
 
 def _req(steps=10, pert=None):
-    return {"init_states": _init().tolist(), "doy_sincos": [0.42, -0.91], "steps": steps,
-            "perturbation": None if pert is None else pert.tolist()}
+    return {
+        "init_states": _init().tolist(),
+        "doy_sincos": [0.42, -0.91],
+        "steps": steps,
+        "perturbation": None if pert is None else pert.tolist(),
+    }
 
 
 def test_health(client):
@@ -50,25 +54,33 @@ def test_negative_rain_shock_clamped(client):
     assert (out[:, 1] >= 0).all()
 
 
-@pytest.mark.parametrize("bad", [
-    {"init_states": [[1.0]], "doy_sincos": [0, 1], "steps": 10, "perturbation": None},
-    {**_req(), "steps": 0},
-    {**_req(), "steps": 2.5},
-    {**_req(), "steps": True},
-    {**_req(), "doy_sincos": [0.1]},
-    {**_req(), "perturbation": [[0.0]]},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"init_states": [[1.0]], "doy_sincos": [0, 1], "steps": 10, "perturbation": None},
+        {**_req(), "steps": 0},
+        {**_req(), "steps": 2.5},
+        {**_req(), "steps": True},
+        {**_req(), "doy_sincos": [0.1]},
+        {**_req(), "perturbation": [[0.0]]},
+    ],
+)
 def test_bad_input_422(client, bad):
     assert client.post("/simulate", json=bad).status_code == 422
 
 
 def test_b64_input_matches_lists(client):
     import base64
-    enc = lambda a: {"b64": base64.b64encode(np.ascontiguousarray(a, "<f4").tobytes()).decode(), "shape": list(a.shape)}
+
+    def enc(a):
+        return {"b64": base64.b64encode(np.ascontiguousarray(a, "<f4").tobytes()).decode(), "shape": list(a.shape)}
+
     p = np.zeros((6, 32, 36), np.float32)
     p[0, 5, 5] = 3.0
     lists = client.post("/simulate", json=_req(4, p)).json()["rollout"]
-    b64 = client.post("/simulate", json={**_req(4), "init_states": enc(_init()), "perturbation": enc(p)}).json()["rollout"]
+    b64 = client.post("/simulate", json={**_req(4), "init_states": enc(_init()), "perturbation": enc(p)}).json()[
+        "rollout"
+    ]
     assert lists == b64
     bad = {**_req(4), "init_states": {"b64": enc(_init())["b64"], "shape": [3, 6, 32, 35]}}
     assert client.post("/simulate", json=bad).status_code == 422

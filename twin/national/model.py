@@ -1,4 +1,5 @@
 """Compact UNet + the normalized-anomaly transform shared by train / forecast."""
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -6,13 +7,19 @@ import torch.nn.functional as F
 
 VARS = ("rain", "tmax", "tmin")
 IN_DAYS, OUT_DAYS = 7, 3
-IN_CH = IN_DAYS * len(VARS) + 2      # + sin/cos day-of-year
+IN_CH = IN_DAYS * len(VARS) + 2  # + sin/cos day-of-year
 OUT_CH = OUT_DAYS * len(VARS)
 
 
 def block(cin, cout, dropout=0.0):
-    layers = [nn.Conv2d(cin, cout, 3, padding=1), nn.GroupNorm(8, cout), nn.SiLU(),
-              nn.Conv2d(cout, cout, 3, padding=1), nn.GroupNorm(8, cout), nn.SiLU()]
+    layers = [
+        nn.Conv2d(cin, cout, 3, padding=1),
+        nn.GroupNorm(8, cout),
+        nn.SiLU(),
+        nn.Conv2d(cout, cout, 3, padding=1),
+        nn.GroupNorm(8, cout),
+        nn.SiLU(),
+    ]
     if dropout:
         layers.append(nn.Dropout2d(dropout))
     return nn.Sequential(*layers)
@@ -47,10 +54,10 @@ class UNet(nn.Module):
             skips.append(x)
             x = F.max_pool2d(x, 2)
         x = self.mid(x)
-        for up, dec, s in zip(self.up, self.dec, reversed(skips)):
+        for up, dec, s in zip(self.up, self.dec, reversed(skips), strict=False):
             x = dec(torch.cat([up(x), s], 1))
         x = self.head(x)
-        return x[..., ph // 2: ph // 2 + h, pw // 2: pw // 2 + w]
+        return x[..., ph // 2 : ph // 2 + h, pw // 2 : pw // 2 + w]
 
 
 def transform(x: np.ndarray) -> np.ndarray:
@@ -82,8 +89,13 @@ def make_input(z_window: np.ndarray, doy_last: int) -> np.ndarray:
 
 def checkpoint(model: UNet, cfg: dict, clim, std, land, lat, lon, **extra) -> dict:
     """Self-contained checkpoint (tensors + primitives only, loads with weights_only=True)."""
-    return {"state_dict": model.state_dict(), "cfg": cfg,
-            "clim": torch.tensor(np.asarray(clim, "float32")), "std": torch.tensor(np.asarray(std, "float32")),
-            "land": torch.tensor(np.asarray(land, bool)),
-            "lat": torch.tensor(np.asarray(lat, "float64")), "lon": torch.tensor(np.asarray(lon, "float64")),
-            **extra}
+    return {
+        "state_dict": model.state_dict(),
+        "cfg": cfg,
+        "clim": torch.tensor(np.asarray(clim, "float32")),
+        "std": torch.tensor(np.asarray(std, "float32")),
+        "land": torch.tensor(np.asarray(land, bool)),
+        "lat": torch.tensor(np.asarray(lat, "float64")),
+        "lon": torch.tensor(np.asarray(lon, "float64")),
+        **extra,
+    }

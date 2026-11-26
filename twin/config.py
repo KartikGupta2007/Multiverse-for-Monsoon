@@ -1,4 +1,5 @@
 """Paths, regions, grids, credentials. Single source of truth for the whole project."""
+
 import os
 from pathlib import Path
 

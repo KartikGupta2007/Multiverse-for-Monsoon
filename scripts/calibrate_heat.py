@@ -2,7 +2,8 @@
 
 Fit at the MODIS 1 km scale:  LST = b0 + (1-fw)·(a·NDVI + b·imperv) + fw·k,   water vs built  w = k - b
   NDVI   MODIS MOD13Q1 250 m, good pixels (pixel_reliability <= 1), 2023-2024 median, averaged to 1 km
-  imperv / fw   city layers (WorldCover-derived imperviousness, water = WorldCover water or a mapped lake) averaged to 1 km
+  imperv / fw   city layers (WorldCover-derived imperviousness, water = WorldCover water or a mapped lake),
+              averaged to 1 km
   LST    MODIS MOD11A1 daytime, QC bits 0-1 == 00 (good), Mar-May mean
 Albedo has no measured layer, so its coefficient stays the literature value (marked in the output).
 Result used by the engine (see outputs/heat_calibration.json): NDVI cooling and water-vs-built are fitted; the
@@ -14,6 +15,7 @@ Spatial check: fit on the west half, score R² on the east half (and the reverse
 Writes data/processed/heat_coefs.json (used by the app/scenario) and outputs/heat_calibration.json (report).
 Also writes data/processed/blr_ndvi_modis.npy: MODIS NDVI on the city 30 m grid (used by twin.land.build_city).
 """
+
 import json
 import sys
 from pathlib import Path
@@ -41,8 +43,17 @@ def grid_transform(da):
 
 def to_grid(arr, src_tr, dst_shape, dst_tr, how):
     out = np.full(dst_shape, np.nan, "float32")
-    reproject(np.asarray(arr, "float32"), out, src_transform=src_tr, src_crs="EPSG:4326", dst_transform=dst_tr,
-              dst_crs="EPSG:4326", resampling=how, src_nodata=np.nan, dst_nodata=np.nan)
+    reproject(
+        np.asarray(arr, "float32"),
+        out,
+        src_transform=src_tr,
+        src_crs="EPSG:4326",
+        dst_transform=dst_tr,
+        dst_crs="EPSG:4326",
+        resampling=how,
+        src_nodata=np.nan,
+        dst_nodata=np.nan,
+    )
     return out
 
 
@@ -57,7 +68,7 @@ def fit(X, y):
 
 def r2(X, y, beta):
     res = y - X @ beta
-    return float(1 - (res ** 2).sum() / ((y - y.mean()) ** 2).sum())
+    return float(1 - (res**2).sum() / ((y - y.mean()) ** 2).sum())
 
 
 def main():
@@ -94,15 +105,22 @@ def main():
     r2_we = r2(X[east], y[east], fit(X[west], y[west]))
     r2_ew = r2(X[west], y[west], fit(X[east], y[east]))
 
-    coefs = {"ndvi": float(beta[1]), "imperv": 0.0, "albedo": heat.DEFAULT_COEFS["albedo"],
-             "water": float(beta[3] - beta[2]), "fitted": True, "n": int(ok.sum()),
-             "imperv_fit": float(beta[2]),
-             "imperv_source": "set to 0: MODIS daytime fits give -4.4..-0.1, never positive, once NDVI is included",
-             "albedo_source": "literature (no measured albedo layer)"}
+    coefs = {
+        "ndvi": float(beta[1]),
+        "imperv": 0.0,
+        "albedo": heat.DEFAULT_COEFS["albedo"],
+        "water": float(beta[3] - beta[2]),
+        "fitted": True,
+        "n": int(ok.sum()),
+        "imperv_fit": float(beta[2]),
+        "imperv_source": "set to 0: MODIS daytime fits give -4.4..-0.1, never positive, once NDVI is included",
+        "albedo_source": "literature (no measured albedo layer)",
+    }
     (config.PROCESSED / "heat_coefs.json").write_text(json.dumps(coefs, indent=2))
     # robustness: same fit for the BBMP wards only and for the cool season (the imperviousness sign decision)
     import geopandas as gpd
     from rasterio import features
+
     wards = gpd.read_file(config.RAW / "opencity" / land.WARDS_KML).to_crs("EPSG:4326")
     bbmp = features.geometry_mask(wards.geometry, lshape, l_tr, invert=True)
     robust = []
@@ -112,13 +130,29 @@ def main():
         for area, mask in [("whole box", np.ones(lshape, bool)), ("BBMP only", bbmp)]:
             m = np.isfinite(yy) & np.isfinite(X).all(-1) & mask
             b = fit(X[m], yy[m])
-            robust.append({"season": season, "area": area, "cells": int(m.sum()), "ndvi": float(b[1]),
-                           "imperv": float(b[2]), "water_vs_built": float(b[3] - b[2]), "r2": r2(X[m], yy[m], b)})
-    report = {"coefs": coefs, "intercept_c": float(beta[0]), "r2": r2_all, "r2_west_fit_east_test": r2_we,
-              "robustness": robust,
-              "r2_east_fit_west_test": r2_ew, "cells_1km": int(ok.sum()), "median_clear_days_per_cell": n_obs,
-              "lst_season": "Mar-May 2023-2024 daytime (MODIS Terra ~10:30 local)",
-              "defaults_before": {k: v for k, v in heat.DEFAULT_COEFS.items() if k != "fitted"}}
+            robust.append(
+                {
+                    "season": season,
+                    "area": area,
+                    "cells": int(m.sum()),
+                    "ndvi": float(b[1]),
+                    "imperv": float(b[2]),
+                    "water_vs_built": float(b[3] - b[2]),
+                    "r2": r2(X[m], yy[m], b),
+                }
+            )
+    report = {
+        "coefs": coefs,
+        "intercept_c": float(beta[0]),
+        "r2": r2_all,
+        "r2_west_fit_east_test": r2_we,
+        "robustness": robust,
+        "r2_east_fit_west_test": r2_ew,
+        "cells_1km": int(ok.sum()),
+        "median_clear_days_per_cell": n_obs,
+        "lst_season": "Mar-May 2023-2024 daytime (MODIS Terra ~10:30 local)",
+        "defaults_before": {k: v for k, v in heat.DEFAULT_COEFS.items() if k != "fitted"},
+    }
     config.OUTPUTS.mkdir(parents=True, exist_ok=True)
     (config.OUTPUTS / "heat_calibration.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
