@@ -9,9 +9,10 @@ Hackathon 2026, problem statement 5.
 
 | What | Result |
 |---|---|
-| 3-day AI forecast, India 0.25°, test years 2021–2024 | rain error 24–32 % below "same as today", 20–27 % below seasonal average; Tmin/Tmax 3–22 % / 19–51 % better |
-| Satellite correction (NASA IMERG), latest 28 days of 2026 | forecast error −15 %, better on 79 % of days |
-| Bengaluru flood replay, 5 Sept 2022, vs 36 news-reported flooded places | 12 / 20 named spots caught (60 % vs 39 % by chance); satellite rain alone 1.9× chance |
+| 3-day AI forecast, India 0.25°, test years 2021–2024 | Tmax/Tmin 6–21 % better than persistence and 19–53 % better than climatology (days 1–3); next-day rain 25 % better than persistence, 9 % better than median climatology |
+| Heavy-rain alarm (IMD ≥ 64.5 mm), rule chosen on 2019–20 | CSI 0.17 vs persistence 0.13 on 2021–2024 |
+| Satellite correction (NASA IMERG), latest 28 days of 2026 | forecast error −14 %, better on 75 % of days |
+| Bengaluru flood replay, 5 Sept 2022, vs 36 news-reported flooded places | 12 / 20 named spots caught (60 % vs 39 % by chance); satellite rain alone 1.9× chance; ~742,000 residents in modelled flood cells |
 | Forest-fire smoke vs CPCB, Rishikesh Apr–May 2024 | daily correlation 0.75 |
 | Heat engine vs NASA MODIS land-surface temperature | vegetation cooling −9.3 °C per unit NDVI (literature −10) |
 | Crop water stress | Karnataka 2023 drought 0.28 vs 2022 0.07 |

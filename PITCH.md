@@ -11,15 +11,17 @@ how many buildings, where smoke goes — so a decision can be tested before anyo
 
 1. **Live India (30 s)** — National Twin opens on today's IMD data (real-time release, provisional).
    "This is India yesterday from IMD; here is the AI forecast for the next three days, with its uncertainty."
-   - Proof: on 2021–2024 (never seen in training) the forecast beats "same as today" by 24–32 % for rain
-     and the seasonal average by 20–27 %.
+   - Proof (2021–2024, never seen in training): temperatures 6–21 % better than "same as today" and 19–53 % better
+     than the seasonal average for all 3 days; next-day rain 25 % better than "same as today" and 9 % better than
+     the seasonal median (the fair rain baseline). Heavy-rain alarms (IMD ≥ 64.5 mm) beat persistence: CSI 0.17 vs 0.13.
 2. **Satellite correction (30 s)** — the forecast is blended with NASA IMERG satellite rain.
-   - Proof: tuned on 2023, then tested on the last 28 days of 2026: error down 15 %, better on 79 % of days.
+   - Proof: tuned on 2023, then tested on the last 28 days of 2026: error down 14 %, better on 75 % of days.
 3. **Replay the 5 Sept 2022 Bengaluru flood (60 s)** — City Flood Twin, real IMD rain for that night.
    - Lakes were already full (BBMP: 162 lakes full after five times normal rain, 30 Aug – 4 Sept).
    - Proof against 36 places the news reported flooded (independent of any tuning): **12 of 20 named spots caught,
      60 % vs 39 % by chance**. Satellite rain alone: 8 of 20, **1.9× chance**.
-   - ~33,000 buildings in flooded cells.
+   - ~742,000 residents (WorldPop) and ~33,000 buildings in the cells it floods across the study area.
+   - Honest caveat: 20 spots, several clustered near Bellandur — indicative, not proof.
    - Insight: with empty lakes the same storm floods almost none of those spots (1 of 20). Lake levels are the switch.
 4. **Decision Lab (60 s)** — type or click:
    - "Bellandur lake pe factory bana do" → lake storage lost, drains narrowed, more flooding, more heat, smoke source.
@@ -32,6 +34,10 @@ how many buildings, where smoke goes — so a decision can be tested before anyo
    limits, built to run from the latest IMD and ISRO data every day."
 
 ## Hard questions — straight answers
+
+- **Is the rain forecast really good?** Next-day rain: yes, 9 % better than the seasonal median and 25 % better than
+  persistence on unseen years. By day 3 it is no better than the seasonal median — temperature stays skilful to day 3.
+  Heatwave alarms do not beat persistence on the test years; we say so in VALIDATION.md.
 
 - **Why did the forecast miss the 5 Sept storm?** Daily-grid models smooth sudden convective bursts; the day-before
   forecast was ~3 mm. That is why the twin also runs a satellite nowcast: observed rain → flood map within hours.
