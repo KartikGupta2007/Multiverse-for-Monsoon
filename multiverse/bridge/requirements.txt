@@ -1,0 +1,11 @@
+# bridge/ extensions (dashboard side only; never needed by serve.py)
+numpy
+pandas
+xarray
+scipy
+geopandas
+rasterio
+shapely
+pyproj
+affine
+pysheds

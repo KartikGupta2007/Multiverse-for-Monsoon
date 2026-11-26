@@ -4,19 +4,14 @@
 - city_heat:  the twin's air temperature at the city cell + the city's land-cover heat pattern -> 30 m map.
 - smoke:      fires (lat, lon, hectares, fuel) carried by the twin's own 10 m winds -> PM2.5 and CPCB AQI.
 Dashboard side only. Never reachable from serve.py or any file that contains the simulate route (D11).
-Static city layers (DEM, drains, buildings, population) come from the parent folder's data/, never from git.
+The engines are vendored in bridge/engines (D12). Static city layers (DEM, drains, buildings, population) come
+from MONSOON_CITY_DATA or data/ next to multiverse/, never from git.
 """
-import sys
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import xarray as xr
-
-_ROOT = Path(__file__).resolve().parents[2]  # the India Climate Twin repo root (holds twin/)
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 LAT = np.arange(6.5, 37.5 + 1e-9, 1.0)
 LON = np.arange(65.5, 100.5 + 1e-9, 1.0)
@@ -47,14 +42,14 @@ def lake_fill(rain_series: np.ndarray, day: int, n_in: int = 3) -> float:
 
 @lru_cache(maxsize=2)
 def _city(city: str):
-    from twin import flood, land
+    from bridge.engines import flood, land
     L = land.load_city(city)
     return L, flood.prepare(L)
 
 
 def city_flood(rollout, init_states, day: int, city: str = "blr", local_factor: float = 1.0, n: int = 10) -> dict:
     """Flood on forecast day `day` (1-based) from the twin's rain at the city cell."""
-    from twin import flood, risk
+    from bridge.engines import flood, risk
     L, H = _city(city)
     series = city_rain_series(rollout, init_states, city)
     rain = float(series[3 + day - 1]) * local_factor
@@ -71,7 +66,7 @@ def city_flood(rollout, init_states, day: int, city: str = "blr", local_factor: 
 
 def city_heat(rollout, init_states, day: int, city: str = "blr") -> dict:
     """30 m air-temperature map (deg C): the twin's daily-mean t2m at the city cell + the land-cover heat pattern."""
-    from twin import heat
+    from bridge.engines import heat
     L, _ = _city(city)
     i, j = cell_of(*CITIES[city])
     t_cell = float(np.asarray(rollout)[day - 1, T2M, i, j]) - 273.15
@@ -94,7 +89,7 @@ def _hourly_wind(rollout, day: int, hours: int) -> xr.Dataset:
 
 def smoke(rollout, fires: list[dict], day: int, hours: int = 48, bbox=None, n_per_source: int = 200) -> dict:
     """fires = [{"lat", "lon", "hectares", "fuel": "rice_straw" | "forest"}] lit at the start of forecast day `day`."""
-    from twin import smoke as sm
+    from bridge.engines import smoke as sm
     srcs = [{"lon": f["lon"], "lat": f["lat"], "start_h": 0.0, "duration_h": 6.0,
              "pm25_kg": sm.fire_emission_kg(f["hectares"], **sm.PRESETS[f.get("fuel", "rice_straw")])} for f in fires]
     if bbox is None:
