@@ -13,8 +13,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard import client, config
-from dashboard.maps import CHANNELS, compare_figure, pick_figure, rollout_figure
+from dashboard import client, config, whatif
+from dashboard.maps import CHANNELS, compare_figure, pair_figure, pick_figure, rollout_figure
 from monsoon import data, regions
 
 st.set_page_config(page_title="Multiverse of Monsoon", layout="wide")
@@ -47,18 +47,18 @@ def interesting(split: str) -> list[dict]:
 
 
 def init_window(arr, times, last: pd.Timestamp):
-    """3 consecutive days ending at `last` -> (init_states, doy_sincos) or None if there is a gap."""
+    """3 consecutive days ending at `last` -> (init_states, doy_sincos, index of last) or None if there is a gap."""
     i = times.get_indexer([last])[0]
     if i < 2 or times[i] - times[i - 2] != pd.Timedelta(days=2):
         return None
-    return arr[i - 2:i + 1], data.doy_sincos(times[i:i + 1])[0]
+    return arr[i - 2:i + 1], data.doy_sincos(times[i:i + 1])[0], i
 
 
 @st.cache_data(show_spinner="Running the model on the server…", max_entries=64)
 def run(url: str, last_iso: str, steps: int, spec_json: str):
     """One live call. spec_json 'null' = Timeline Prime (no perturbation); otherwise a ShockSpec."""
     arr, times, *_ = dataset()
-    init, doy = init_window(arr, times, pd.Timestamp(last_iso))
+    init, doy, _ = init_window(arr, times, pd.Timestamp(last_iso))
     spec = json.loads(spec_json)
     pert = None if spec is None else regions.shock(spec, init[-1])
     return client.simulate(url, init, doy, steps, pert, timeout=config.TIMEOUT_S)
@@ -66,6 +66,29 @@ def run(url: str, last_iso: str, steps: int, spec_json: str):
 
 def fmt_max(v: float) -> str:
     return "0.0" if v == 0 else f"{v:.3g}"
+
+
+def describe(spec: dict) -> str:
+    if spec["name"] == "warm_bay":
+        return f"Bay of Bengal temperature {spec['dK']:+g} K"
+    if spec["name"] == "weak_arabian_wind":
+        return f"Arabian Sea wind × {spec['factor']:g}"
+    if spec["name"] == "zero":
+        return "no shock (zero)"
+    k = NAMES.index(spec["channel"])
+    amp = spec["amplitude"] / CUSTOM[spec["channel"]][3]
+    return (f"{CHANNELS[k][1].lower()} {amp:+g} {CHANNELS[k][2]} within {spec['radius_deg']:.1f}° of "
+            f"{spec['lat']:.1f}°N, {spec['lon']:.1f}°E")
+
+
+def lines(x, series: dict, ytitle: str, height=240) -> go.Figure:
+    colours = ["#0f7f8a", "#c73a1d", "#6b7f2a", "#7a5195"]
+    fig = go.Figure([go.Scatter(x=x, y=y, name=n, mode="lines+markers", line=dict(color=colours[i % 4]))
+                     for i, (n, y) in enumerate(series.items())])
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
+                      legend=dict(orientation="h", y=1.2), xaxis=dict(title="Day", dtick=1),
+                      yaxis=dict(title=ytitle, rangemode="tozero", gridcolor="#eee"))
+    return fig
 
 
 if not config.DATA_PATH.exists():
@@ -107,38 +130,48 @@ with st.sidebar:
     steps = st.slider("Days to simulate", 1, 30, 10)
 
     st.header("Shock")
-    preset = PRESETS[st.selectbox("Shock", list(PRESETS))]
-    if preset == "warm_bay":
-        spec = {"name": "warm_bay", "dK": st.slider("Warming (K)", 0.5, 6.0, 3.0, 0.5)}
-        st.caption("Bay of Bengal box: temperature up, water vapour up 5 % per K.")
-    elif preset == "weak_arabian_wind":
-        spec = {"name": "weak_arabian_wind",
-                "factor": st.slider("Wind kept (share of today's wind)", 0.1, 1.0, 0.6, 0.05)}
-        st.caption("Arabian Sea box: both wind components scaled down.")
-    elif preset == "zero":
-        spec = {"name": "zero"}
-        st.caption("Adds nothing. The Multiverse must equal Timeline Prime exactly.")
+    said = st.text_input("Describe a shock in words", placeholder="Warm the Bay of Bengal by 2 degrees")
+    wished = whatif.parse(said) if said.strip() else None
+    if said.strip() and wished is None:
+        st.info(f"Not sure what that means. {whatif.HINT}")
+    if wished:
+        steps = wished.pop("steps", steps)
+        spec, preset = wished, wished["name"]
+        st.success(f"Understood: {describe(spec)}, {steps} days.")
+        st.caption("Clear the text box to use the controls instead.")
     else:
-        ch = st.selectbox("Channel", NAMES, format_func=lambda n: CHANNELS[NAMES.index(n)][1])
-        st.session_state.setdefault("c_lat", 20.5)
-        st.session_state.setdefault("c_lon", 88.5)
-        c1, c2 = st.columns(2)
-        c_lat = c1.number_input("Centre lat (°N)", float(lat[0]), float(lat[-1]), key="c_lat", step=0.5)
-        c_lon = c2.number_input("Centre lon (°E)", float(lon[0]), float(lon[-1]), key="c_lon", step=0.5)
-        radius = st.slider("Radius (degrees)", 1.0, 8.0, 3.0, 0.5)
-        lo, hi, default, to_phys = CUSTOM[ch]
-        unit = CHANNELS[NAMES.index(ch)][2]
-        amp = st.slider(f"Amplitude ({unit})", lo, hi, default, 0.5)
-        spec = {"name": "custom", "channel": ch, "lat": c_lat, "lon": c_lon, "radius_deg": radius,
-                "amplitude": amp * to_phys}
-        st.caption("Full amplitude inside the radius, fading outside it. Click the map in the Multiverse tab to "
-                   "move the centre.")
+        preset = PRESETS[st.selectbox("Shock", list(PRESETS))]
+        if preset == "warm_bay":
+            spec = {"name": "warm_bay", "dK": st.slider("Warming (K)", 0.5, 6.0, 3.0, 0.5)}
+            st.caption("Bay of Bengal box: temperature up, water vapour up 5 % per K.")
+        elif preset == "weak_arabian_wind":
+            spec = {"name": "weak_arabian_wind",
+                    "factor": st.slider("Wind kept (share of today's wind)", 0.1, 1.0, 0.6, 0.05)}
+            st.caption("Arabian Sea box: both wind components scaled down.")
+        elif preset == "zero":
+            spec = {"name": "zero"}
+            st.caption("Adds nothing. The Multiverse must equal Timeline Prime exactly.")
+        else:
+            ch = st.selectbox("Channel", NAMES, format_func=lambda n: CHANNELS[NAMES.index(n)][1])
+            st.session_state.setdefault("c_lat", 20.5)
+            st.session_state.setdefault("c_lon", 88.5)
+            c1, c2 = st.columns(2)
+            c_lat = c1.number_input("Centre lat (°N)", float(lat[0]), float(lat[-1]), key="c_lat", step=0.5)
+            c_lon = c2.number_input("Centre lon (°E)", float(lon[0]), float(lon[-1]), key="c_lon", step=0.5)
+            radius = st.slider("Radius (degrees)", 1.0, 8.0, 3.0, 0.5)
+            lo, hi, default, to_phys = CUSTOM[ch]
+            unit = CHANNELS[NAMES.index(ch)][2]
+            amp = st.slider(f"Amplitude ({unit})", lo, hi, default, 0.5)
+            spec = {"name": "custom", "channel": ch, "lat": c_lat, "lon": c_lon, "radius_deg": radius,
+                    "amplitude": amp * to_phys}
+            st.caption("Full amplitude inside the radius, fading outside it. Click the map in the Multiverse tab to "
+                       "move the centre.")
 
 win = init_window(arr, times, last)
 if win is None:
     st.warning(f"{last.date()} does not have 3 consecutive observed days before it. Pick another day.")
     st.stop()
-init, doy = win
+init, doy, i_last = win
 iso = str(last.date())
 labels = [f"{iso} (start)"] + [f"+{n} {(last + pd.Timedelta(days=n)).date()}" for n in range(1, steps + 1)]
 
@@ -150,7 +183,7 @@ except Exception as e:
     st.error(f"Simulation failed: {e}")
     st.stop()
 
-tab_prime, tab_multi = st.tabs(["Timeline Prime", "Multiverse"])
+tab_prime, tab_multi, tab_impact = st.tabs(["Timeline Prime", "Multiverse", "Impact"])
 
 with tab_prime:
     st.caption(f"Starts from the 3 observed days ending {iso}, then rolls forward day by day. Screening model.")
@@ -161,12 +194,36 @@ with tab_prime:
     st.plotly_chart(rollout_figure(np.concatenate([init[-1:], prime]), lat, lon, lsm, labels),
                     width="stretch")
 
+    st.subheader("Check against what happened")
+    j = i_last + steps
+    if j >= len(times) or times[j] - times[i_last] != pd.Timedelta(days=steps):
+        st.caption("The observed days after this start day are not all in the dataset, so there is nothing to "
+                   "check against. Pick an earlier day or fewer days.")
+    else:
+        from team.kit.monsoon_r1.scoring import rmse_lat
+        obs = arr[i_last + 1:j + 1]
+        persist = np.repeat(init[-1:], steps, axis=0)
+        kt = st.radio("Channel ", range(6), format_func=lambda i: CHANNELS[i][1], horizontal=True, key="truth_ch")
+        unit, scale = CHANNELS[kt][2], CHANNELS[kt][3]
+        r_model = np.array([rmse_lat(prime[n], obs[n])[kt] for n in range(steps)]) * scale
+        r_pers = np.array([rmse_lat(persist[n], obs[n])[kt] for n in range(steps)]) * scale
+        st.caption('Forecast against the observed days in the dataset, and against "repeat yesterday" (the last '
+                   "observed day held fixed). Skill = 1 − model error / repeat-yesterday error; above 0 is better.")
+        cols = st.columns(4)
+        for c, d in zip(cols, sorted({d for d in (1, 4, 8, steps) if d <= steps})):
+            if r_pers[d - 1] > 0:
+                c.metric(f"Skill vs repeat yesterday, day {d}", f"{1 - r_model[d - 1] / r_pers[d - 1]:+.2f}")
+        st.plotly_chart(lines(list(range(1, steps + 1)), {"Model error": r_model, "Repeat-yesterday error": r_pers},
+                              f"RMSE ({unit}), latitude-weighted"), width="stretch")
+        titles = [f"Forecast: {CHANNELS[kt][1]} ({unit})", "Observed", f"Observed minus forecast ({unit})"]
+        st.plotly_chart(compare_figure(prime, obs, kt, lat, lon, lsm, labels[1:], titles), width="stretch")
+
 with tab_multi:
     pert = regions.shock(spec, init[-1])
     st.caption("The same start day, once as observed (Timeline Prime) and once with the shock added to the last "
                "observed day (Multiverse). The difference map shows where the change goes, day by day. "
                "Screening model.")
-    if preset == "custom":
+    if preset == "custom" and not wished:
         left, right = st.columns([2, 3])
         with left:
             k = NAMES.index(spec["channel"])
@@ -213,3 +270,47 @@ with tab_multi:
         st.markdown("**How the shock spreads.** A causal shock starts inside its area, then spreads outward: the "
                     "share inside falls and the mean distance grows.")
         st.plotly_chart(fig, width="stretch")
+
+with tab_impact:
+    from impact import crop_water_stress, heat_stress, heavy_rain
+    init_m = init.copy()
+    init_m[-1] = init_m[-1] + regions.shock(spec, init[-1])
+    st.caption(f"National impact on the live rollouts, Timeline Prime vs Multiverse ({describe(spec)}). "
+               "Screening model: simple rules with thresholds from the training years, not full physics.")
+    x, dl = list(range(1, steps + 1)), labels[1:]
+    land = data.static(config.DATA_PATH)["lsm"] > 0.5
+
+    st.subheader("Heat stress")
+    st.markdown("How hot it feels (apparent temperature from temperature and moisture), and land cells in a "
+                "heatwave: hotter than 95 % of the same dates in the training years.")
+    hp, hm = heat_stress(prime, init, doy), heat_stress(multi, init_m, doy)
+    st.plotly_chart(lines(x, {"Heatwave cells, Prime": (hp["heatwave"] & land).sum((1, 2)),
+                              "Heatwave cells, Multiverse": (hm["heatwave"] & land).sum((1, 2)),
+                              "Dangerous humid heat, Prime": (hp["humid_heat_danger"] & land).sum((1, 2)),
+                              "Dangerous humid heat, Multiverse": (hm["humid_heat_danger"] & land).sum((1, 2))},
+                          "land cells"), width="stretch")
+    st.plotly_chart(pair_figure(hp["apparent_temp_c"], hm["apparent_temp_c"], lat, lon, lsm, dl,
+                                ["Feels like, Prime (°C)", "Feels like, Multiverse (°C)", "Multiverse minus Prime (°C)"],
+                                "°C", "RdYlBu_r"), width="stretch")
+
+    st.subheader("Heavy rain")
+    st.markdown("Cells with more than 10 mm of rain in a day (the heavy-rain level the benchmark uses), and rain "
+                "added up over the last 3 days.")
+    rp, rm = heavy_rain(prime), heavy_rain(multi)
+    st.plotly_chart(lines(x, {"Cells > 10 mm/day, Prime": rp["rain_gt10"].sum((1, 2)),
+                              "Cells > 10 mm/day, Multiverse": rm["rain_gt10"].sum((1, 2))}, "cells"),
+                    width="stretch")
+    st.plotly_chart(pair_figure(rp["acc3_mm"], rm["acc3_mm"], lat, lon, lsm, dl,
+                                ["3-day rain, Prime (mm)", "3-day rain, Multiverse (mm)", "Multiverse minus Prime (mm)"],
+                                "mm", "Blues"), width="stretch")
+
+    st.subheader("Crop water stress")
+    st.markdown("A soil-water bucket on land, filled by the twin's rain and emptied by evaporation from its "
+                "temperature: 0 = crops have enough water, 1 = crops wilt.")
+    cp, cm = crop_water_stress(prime, init, doy), crop_water_stress(multi, init_m, doy)
+    st.plotly_chart(lines(x, {"Mean stress on land, Prime": np.nanmean(cp["stress"], axis=(1, 2)),
+                              "Mean stress on land, Multiverse": np.nanmean(cm["stress"], axis=(1, 2))}, "0–1"),
+                    width="stretch")
+    st.plotly_chart(pair_figure(cp["stress"], cm["stress"], lat, lon, lsm, dl,
+                                ["Stress, Prime (0–1)", "Stress, Multiverse (0–1)", "Multiverse minus Prime"],
+                                "", "YlOrBr"), width="stretch")

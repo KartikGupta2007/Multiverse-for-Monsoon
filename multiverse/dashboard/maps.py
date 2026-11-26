@@ -81,8 +81,9 @@ def _range(stack, centred):
     return lo, hi
 
 
-def _arrow_scale(lon, *runs):
-    speed = max(float(np.nanmax(np.hypot(r[:, 2], r[:, 3]))) for r in runs) or 1.0
+def _arrow_scale(lon, *uv):
+    """uv: [n, 2, H, W] (u, v) stacks; the fastest wind in any of them gets an arrow ARROW_EVERY cells long."""
+    speed = max(float(np.nanmax(np.hypot(w[:, 0], w[:, 1]))) for w in uv) or 1.0
     return ARROW_EVERY * abs(np.diff(lon).mean()) / speed
 
 
@@ -118,7 +119,7 @@ def rollout_figure(days, lat, lon, lsm, labels, height=760) -> go.Figure:
     fig = make_subplots(rows=2, cols=3, subplot_titles=[f"{c[1]} ({c[2]})" for c in CHANNELS],
                         horizontal_spacing=0.07, vertical_spacing=0.08)
     ranges = [_range(show(days[:, k], k), CHANNELS[k][6]) for k in range(6)]
-    sc = _arrow_scale(lon, days)
+    sc = _arrow_scale(lon, days[:, 2:4])
     frames = []
     for d in days:
         tr = [_heat(fig, k + 1, show(d[k], k), lat, lon, ranges[k], CHANNELS[k][5], CHANNELS[k][2]) for k in range(6)]
@@ -128,28 +129,32 @@ def rollout_figure(days, lat, lon, lsm, labels, height=760) -> go.Figure:
     return _finish(fig, frames, [_line(k + 1, cx, cy, "#333") for k in range(6)], labels, 2, 3, height)
 
 
-def compare_figure(prime, multi, k, lat, lon, lsm, labels, height=440) -> go.Figure:
-    """Prime | Multiverse | difference for channel k. prime, multi: float32 [n, 6, H, W]; day 0 = the start day
-    (Multiverse day 0 already carries the shock)."""
+def pair_figure(a, b, lat, lon, lsm, labels, titles, unit, cmap, centred=False, wind=None, height=440) -> go.Figure:
+    """a | b | b minus a. a, b: [n, H, W] in display units. wind: optional (wa, wb), each [n, 2, H, W] (u, v)."""
     lat, lon = np.asarray(lat), np.asarray(lon)
-    _, title, unit, scale, _, cmap, centred = CHANNELS[k]
-    fig = make_subplots(rows=1, cols=3, horizontal_spacing=0.07, subplot_titles=[
-        f"Timeline Prime: {title} ({unit})", "Multiverse (shocked)", f"Multiverse minus Prime ({unit})"])
-    zr = _range(np.concatenate([show(prime[:, k], k), show(multi[:, k], k)]), centred)
-    diff = (multi[:, k] - prime[:, k]) * scale
+    fig = make_subplots(rows=1, cols=3, horizontal_spacing=0.07, subplot_titles=titles)
+    zr = _range(np.concatenate([a, b]), centred)
+    diff = b - a
     dr = _range(diff, True)
-    sc = _arrow_scale(lon, prime, multi)
+    sc = _arrow_scale(lon, *wind) if wind else 0.0
     frames = []
-    for n in range(len(prime)):
-        tr = [_heat(fig, 1, show(prime[n, k], k), lat, lon, zr, cmap, unit),
-              _heat(fig, 2, show(multi[n, k], k), lat, lon, zr, cmap, unit),
+    for n in range(len(a)):
+        tr = [_heat(fig, 1, a[n], lat, lon, zr, cmap, unit), _heat(fig, 2, b[n], lat, lon, zr, cmap, unit),
               _heat(fig, 3, diff[n], lat, lon, dr, "RdBu_r", unit)]
-        if k in WIND:
-            tr += [_line(1, *arrows(lat, lon, prime[n, 2], prime[n, 3], sc)),
-                   _line(2, *arrows(lat, lon, multi[n, 2], multi[n, 3], sc))]
+        if wind:
+            tr += [_line(i + 1, *arrows(lat, lon, w[n, 0], w[n, 1], sc)) for i, w in enumerate(wind)]
         frames.append(tr)
     cx, cy = coastline(lat, lon, lsm)
     return _finish(fig, frames, [_line(n, cx, cy, "#333") for n in (1, 2, 3)], labels, 1, 3, height)
+
+
+def compare_figure(prime, multi, k, lat, lon, lsm, labels, titles=None, height=440) -> go.Figure:
+    """Channel k of two runs side by side plus their difference. prime, multi: float32 [n, 6, H, W]."""
+    _, title, unit, scale, _, cmap, centred = CHANNELS[k]
+    titles = titles or [f"Timeline Prime: {title} ({unit})", "Multiverse (shocked)", f"Multiverse minus Prime ({unit})"]
+    wind = (prime[:, 2:4], multi[:, 2:4]) if k in WIND else None
+    return pair_figure(show(prime[:, k], k), show(multi[:, k], k), lat, lon, lsm, labels, titles, unit, cmap,
+                       centred, wind, height)
 
 
 def pick_figure(field, lat, lon, lsm, centre, radius, height=380) -> go.Figure:
