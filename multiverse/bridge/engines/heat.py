@@ -20,9 +20,13 @@ DEFAULT_COEFS = {
 
 
 def current_coefs() -> dict:
-    """The rough literature DEFAULT_COEFS. D14: the earlier twin's MODIS-fitted coefficients (heat_coefs.json) were
-    fitted on 2023-24 land-surface temperature, inside the hidden test window, so they are never used here."""
-    return dict(DEFAULT_COEFS)
+    """City heat coefficients fitted on NASA MODIS land-surface temperature (bridge/engines/heat_coefs.json, from
+    scripts/calibrate_heat.py; allowed for extensions under D24), else the rough literature DEFAULT_COEFS."""
+    import json
+    from pathlib import Path
+
+    p = Path(__file__).with_name("heat_coefs.json")
+    return json.loads(p.read_text()) if p.exists() else dict(DEFAULT_COEFS)
 
 
 def _lst_anom(L, c):
