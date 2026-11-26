@@ -74,13 +74,12 @@
     const f = field
     if (!f) { scene.s.drape = 0; scene.s.columns = 0; scene.touch(); return }
     scene.setRamp(f.ramp); scene.setFields(IndiaScene.field(f.v, f.ramp))
-    const cols = k === 1 && view !== 'diff'
-    scene.s.drape = cols ? 0.55 : 1; scene.s.columns = cols ? 1 : 0
-    if (cols) scene.ensureColumns()
-    // rain falls where the run rains, slanted by the same day's wind; heavy rain in strong wind draws as a storm
+    // rain: the coloured field (radar style) with rain falling where the run rains, slanted by the same day's wind
+    const wet = k === 1 && view !== 'diff'
+    scene.s.drape = 1; scene.s.columns = 0
     const all = view === 'prime' ? prime : multi
-    if (cols && all) scene.setRain(f.v, slice(all, day, 2), slice(all, day, 3))
-    scene.s.rain = cols ? 1 : 0
+    if (wet && all) scene.setRain(f.v, slice(all, day, 2), slice(all, day, 3))
+    scene.s.rain = wet ? 1 : 0
     scene.touch()
   }
   $effect(() => { field; paint() })

@@ -52,7 +52,7 @@
     paintFx()
   }
   function remove(id: number) { items = items.filter((i) => i.id !== id); city?.remove(id); paintFx() }
-  function clearAll() { for (const i of items) city?.remove(i.id); items = []; paintFx(); res = null; for (const k of ['flood_after', 'flood_before', 'flood_change', 'surface_temp', 'greenness']) map && setImage(map, k, null) }
+  function clearAll() { for (const i of items) city?.remove(i.id); items = []; paintFx(); res = null; map && setGeo(map, 'labchange', { type: 'FeatureCollection', features: [] }); for (const k of ['flood_after', 'flood_before', 'flood_change', 'surface_temp', 'greenness']) map && setImage(map, k, null) }
 
   function paintFx() {
     if (!map) return
@@ -113,6 +113,10 @@
       // a narrowed drain: bold dashed red on a white casing, above the normal drains
       m.addLayer({ id: 'labfx-drain-casing', type: 'line', source: 'labfx', filter: only('drain'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } }, 'city3d')
       m.addLayer({ id: 'labfx-drain', type: 'line', source: 'labfx', filter: only('drain'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#c73a1d', 'line-width': 9, 'line-dasharray': [1.2, 0.8] } }, 'city3d')
+      // where the water changed: an orange ring on every view, so before and after can be compared at the right place
+      m.addSource('labchange', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addLayer({ id: 'labchange-casing', type: 'line', source: 'labchange', paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.9 } })
+      m.addLayer({ id: 'labchange', type: 'line', source: 'labchange', paint: { 'line-color': '#e8890c', 'line-width': 2.5, 'line-dasharray': [2, 1.2] } })
       // in lake mode the lake under the pointer lights up, so it is clear what a click fills
       m.addLayer({ id: 'lakes-hover', type: 'line', source: 'lakes', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': '#f3a712', 'line-width': 3.5 } }, 'city3d')
       m.on('mousemove', (e) => {
@@ -155,6 +159,11 @@
       res = await api('scenario/run', { edits: [...items.map((i) => i.edit), ...extra], rain_mm: rain, duration_h: hours })
       view = res.maps.flood_change ? 'flood_change' : 'flood_after'
       show()
+      const c = res.change
+      if (map) {
+        setGeo(map, 'labchange', c.outline ? { type: 'Feature', properties: {}, geometry: c.outline } : { type: 'FeatureCollection', features: [] })
+        if (c.bbox) map.fitBounds([[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]], { padding: 90, maxZoom: 14.5, duration: 1200 })
+      }
     } catch (e) { err = e } finally { busy = false }
   }
   function show() { if (!map || !res) return; for (const k of Object.keys(res.maps)) setImage(map, k, k === view ? res.maps[k] : null, 0.85) }
@@ -214,6 +223,16 @@
     {#if err}<Missing error={err} what="The scenario" />{/if}
 
     {#if res}
+      {@const c = res.change}
+      <p class="verdict" role="status">
+        {#if c.deeper_ha || c.shallower_ha}
+          Water is deeper on <b>{fmt(c.deeper_ha)} ha</b> and shallower on <b>{fmt(c.shallower_ha)} ha</b> than in today's city. The orange line on the map marks where.
+        {:else if items.length || roof}
+          The water is the same in both cities. At {rain} mm the low ground fills either way, or the change sits where no water collects. Try less rain or a bigger change.
+        {:else}
+          No changes, so both runs are today's city.
+        {/if}
+      </p>
       <table class="impact">
         <thead><tr><th>Measure</th><th>Today</th><th>Changed</th></tr></thead>
         <tbody>
@@ -236,6 +255,7 @@
         <span class="label">Map shows</span>
         <div class="seg">{#each Object.keys(VIEWS).filter((k) => res.maps[k]) as k}<button aria-pressed={view === k} onclick={() => (view = k)}>{VIEWS[k]}</button>{/each}</div>
         {#if view === 'flood_change' || view === 'surface_temp'}<p class="hint">Red is more than today, blue is less.</p>{/if}
+        {#if res.change.outline && view.startsWith('flood')}<p class="hint"><span class="ring"></span>Where the water changed. Switch between before and after to compare.</p>{/if}
       </div>
     {/if}
   </div>
@@ -261,6 +281,9 @@
   .impact .down small { color: var(--leaf); }
   .notes { display: grid; gap: 8px; }
   .notes li { background: #f2f7f6; padding: 8px 10px; line-height: 1.38; font-size: .97rem; }
+  .verdict { background: #fff6e5; border-left: 4px solid #e8890c; padding: 10px 12px; line-height: 1.4; }
+  .ring { display: inline-block; width: 22px; height: 0; border-top: 3px dashed #e8890c; vertical-align: middle; margin-right: 8px; }
+  .views .hint { background: rgba(255, 255, 255, 0.92); padding: 4px 8px; }
   .views { left: 16px; top: 16px; display: grid; gap: 8px; max-width: calc(100% - 90px); }
   .views .seg button { font-size: .95rem; padding: 4px 12px; }
 </style>

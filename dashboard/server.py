@@ -123,7 +123,7 @@ def raster(z, transform, ramp: str, lo: float, hi: float, hide_below=None, zero_
     if hide_below is not None:
         rgba[..., 3] = np.where(zc >= hide_below, 185 + 65 * t, 0)  # waterlogging must read over any basemap
     elif zero_clear is not None:
-        rgba[..., 3] = np.where(np.abs(zc) < zero_clear, 0, 60 + 180 * np.abs(2 * t - 1))
+        rgba[..., 3] = np.where(np.abs(zc) < zero_clear, 0, 150 + 100 * np.abs(2 * t - 1))  # small changes stay visible
     else:
         rgba[..., 3] = np.where(np.isfinite(z[:H, :W].reshape(H // s, s, W // s, s).mean((1, 3))), 200, 0)
     buf = io.BytesIO()
@@ -739,7 +739,7 @@ def scenario_run(body: Scenario):
         "flood_after": raster(da, L.transform, "flood", 0, hi, hide_below=0.05),
     }
     if np.abs(diff).max() > 0.01:
-        lim = max(float(np.abs(diff).max()) * 0.6, 0.1)
+        lim = max(float(np.median(np.abs(diff[np.abs(diff) > 0.01]))), 0.05)  # a typical change reads strong, not only the lake bed
         maps["flood_change"] = raster(diff, L.transform, "delta", -lim, lim, zero_clear=0.01, how="mean")
     for key, z, ramp in (("surface_temp", lst, "delta"), ("greenness", green, "ndvi")):
         if np.nanmax(np.abs(z)) > 0.005:
@@ -766,7 +766,27 @@ def scenario_run(body: Scenario):
     ]
     for row in table:
         row["delta"] = None if row["before"] is None or row["after"] is None else round(row["after"] - row["before"], 2)
-    return {"maps": maps, "table": table, "notes": notes}
+    return {"maps": maps, "table": table, "notes": notes, "change": changed_area(diff, L.transform, ha)}
+
+
+def changed_area(diff, transform, cell_ha, tol=0.01, s=4) -> dict:
+    """Where the mean flood depth moved by more than `tol` m: hectares deeper / shallower, plus an outline and a
+    bounding box on a 4x coarser grid (~120 m), so the lab can zoom to the change and ring it on every view."""
+    from rasterio import features
+    from shapely.geometry import mapping, shape
+    from shapely.ops import unary_union
+    deeper, shallower = diff > tol, diff < -tol
+    out = {"deeper_ha": num(deeper.sum() * cell_ha, 0), "shallower_ha": num(shallower.sum() * cell_ha, 0),
+           "outline": None, "bbox": None}
+    m = deeper | shallower
+    if not m.any():
+        return out
+    H, W = m.shape[0] // s * s, m.shape[1] // s * s
+    mc = m[:H, :W].reshape(H // s, s, W // s, s).any((1, 3)).astype("uint8")
+    polys = [shape(g) for g, v in features.shapes(mc, mask=mc.astype(bool), transform=transform * transform.scale(s)) if v]
+    g = unary_union(polys).buffer(0.0006).simplify(0.0002)
+    out["outline"], out["bbox"] = mapping(g), [round(v, 5) for v in g.bounds]
+    return out
 
 
 # ---------------------------------------------------------------- smoke: manual winds or the twin's own winds
