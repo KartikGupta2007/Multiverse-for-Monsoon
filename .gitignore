@@ -2,10 +2,14 @@
 data/
 models/
 outputs/
+runs/
+eval/out/
 .venv/
 __pycache__/
 *.pyc
-.pytest_cache/
-.DS_Store
-data 2/
+*.nc
 *.zip
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+/climate_twin/
