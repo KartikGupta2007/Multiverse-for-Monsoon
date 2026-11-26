@@ -286,7 +286,7 @@
           <p>Dark blue is standing water from the flood engine on 30 m ground. Lakes stay teal.</p>
           <Slider label="Rain in 24 hours" bind:value={storm} min={0} max={250} step={5} unit="mm" ticks={[0, 50, 100, 150, 200, 250]} onchange={() => (userStorm = true)} />
           <dl class="read"><div><dt>Ground deeper than 0.3 m</dt><dd>{deep == null ? 'loading' : `${fmt(Math.round(deep / 10) * 10)} ha`}</dd></div></dl>
-          <p class="hint">Screening model: curve-number runoff, drain capacity and height above the nearest drain. Values between 50 mm steps are interpolated.</p>
+          <p class="hint">Introduction only: the flood engine was run once for 0–250 mm in 50 mm steps, and values in between are interpolated. Live runs driven by the twin are on City zoom, Flood and the Decision lab. Screening model: curve-number runoff, drain capacity and height above the nearest drain.</p>
           <a class="btn" href="#/lab">Build on this ground</a>
         </div>
       </div>
