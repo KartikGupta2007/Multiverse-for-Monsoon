@@ -17,11 +17,11 @@ in this prompt and in the repo.**
 
 **First session: do these in order**
 1. Ask your human to confirm these three things. Wait until all three are done:
-   - they accepted the GitHub invite to the private repo `KartikGupta2007/WEATHER`;
+   - they accepted the GitHub invite to the private repo `KartikGupta2007/practice_DF`;
    - `gh auth login` is done (`gh auth status` shows their account);
    - `uv` is installed (`brew install uv` or `pip install uv`).
-2. Get the code: `git clone https://github.com/KartikGupta2007/WEATHER.git` (or `git pull` if it is already
-   cloned), then `cd WEATHER/multiverse`. Work only inside `multiverse/`.
+2. Get the code: `git clone https://github.com/KartikGupta2007/practice_DF.git` (or `git pull` if it is already
+   cloned), then `cd practice_DF/multiverse`. Work only inside `multiverse/`.
 3. Set up: `uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt`,
    then `.venv/bin/pytest -q`. It must pass.
 4. Read in this order: `CLAUDE.md` (the rules), `team/DECISIONS.md` (everything finalised; it overrides older
