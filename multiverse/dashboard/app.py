@@ -278,7 +278,7 @@ with tab_impact:
     st.caption(f"National impact on the live rollouts, Timeline Prime vs Multiverse ({describe(spec)}). "
                "Screening model: simple rules with thresholds from the training years, not full physics.")
     x, dl = list(range(1, steps + 1)), labels[1:]
-    land = data.static(config.DATA_PATH)["lsm"] > 0.5
+    land = regions.mask("india_land")  # the mask impact/params.npz uses: India, orography < 3000 m
 
     st.subheader("Heat stress")
     st.markdown("How hot it feels (apparent temperature from temperature and moisture), and land cells in a "
