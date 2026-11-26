@@ -1,0 +1,28 @@
+device cuda; params 0.92 M; val windows 720
+K=1 start: val mean ss_persist 0.000
+K=1 ep 1/12 loss 0.1235 val ss_persist d1 0.133 d4 0.084 d8 0.037 (7s)
+K=1 ep 2/12 loss 0.1043 val ss_persist d1 0.176 d4 0.112 d8 0.026 (6s)
+K=1 ep 3/12 loss 0.0980 val ss_persist d1 0.149 d4 -0.001 d8 -0.164 (6s)
+K=1 ep 4/12 loss 0.0954 val ss_persist d1 0.166 d4 -0.097 d8 -0.306 (6s)
+K=1 ep 5/12 loss 0.0888 val ss_persist d1 0.207 d4 0.041 d8 -0.125 (6s)
+K=1 ep 6/12 loss 0.0838 val ss_persist d1 0.232 d4 0.119 d8 0.012 (6s)
+K=1 ep 7/12 loss 0.0789 val ss_persist d1 0.261 d4 0.163 d8 0.067 (6s)
+K=1 ep 8/12 loss 0.0739 val ss_persist d1 0.284 d4 0.198 d8 0.142 (6s)
+K=1 ep 9/12 loss 0.0699 val ss_persist d1 0.296 d4 0.205 d8 0.132 (6s)
+K=1 ep 10/12 loss 0.0650 val ss_persist d1 0.314 d4 0.225 d8 0.157 (6s)
+K=1 ep 11/12 loss 0.0615 val ss_persist d1 0.322 d4 0.243 d8 0.195 (6s)
+K=1 ep 12/12 loss 0.0593 val ss_persist d1 0.324 d4 0.248 d8 0.199 (6s)
+stage K=1 done; best val mean ss_persist 0.257
+K=4 start: val mean ss_persist 0.257
+K=4 ep 1/4 loss 0.1506 val ss_persist d1 0.293 d4 0.216 d8 0.147 (19s)
+K=4 ep 2/4 loss 0.1553 val ss_persist d1 0.286 d4 0.242 d8 0.200 (19s)
+K=4 ep 3/4 loss 0.1456 val ss_persist d1 0.299 d4 0.264 d8 0.240 (19s)
+K=4 ep 4/4 loss 0.1338 val ss_persist d1 0.306 d4 0.276 d8 0.256 (19s)
+stage K=4 done; best val mean ss_persist 0.279
+K=8 start: val mean ss_persist 0.279
+K=8 ep 1/4 loss 0.1875 val ss_persist d1 0.288 d4 0.248 d8 0.213 (36s)
+K=8 ep 2/4 loss 0.1940 val ss_persist d1 0.282 d4 0.256 d8 0.240 (36s)
+K=8 ep 3/4 loss 0.1837 val ss_persist d1 0.289 d4 0.267 d8 0.256 (36s)
+K=8 ep 4/4 loss 0.1707 val ss_persist d1 0.289 d4 0.270 d8 0.264 (36s)
+stage K=8 done; best val mean ss_persist 0.279
+saved runs/H_w128/model.pt
