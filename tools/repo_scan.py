@@ -3,8 +3,8 @@
 Scans the files git would ship (tracked + untracked-not-ignored), as a clean clone would have them. Fails (exit 1)
 with a list on:
   1. date-like strings outside team/ and monsoon/data.py (the split years);
-  2. data files: .nc/.grib/.zarr anywhere, .csv > 100 kB, .npy/.npz > 1 MB outside weights/, impact/params.npz and the city layers,
-     multi-year daily archives (shape [> 400, ..., 32, 36]), any file > 50 MB;
+  2. data files: .nc/.grib/.zarr anywhere, .csv > 100 kB, .npy/.npz > 1 MB outside weights/, impact/params.npz and
+     the city layers, multi-year daily archives (shape [> 400, ..., 32, 36]), any file > 50 MB;
   3. runtime code (serve.py, monsoon/ and their local imports): network imports, or imports outside the allowed list;
   4. route isolation (D11): the route string outside the allowed files, the two clients importing local code, or a
      route file's import closure reaching bridge/, impact/, dashboard/, plotting, weather sources or dates;

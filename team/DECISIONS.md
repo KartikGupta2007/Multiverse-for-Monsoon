@@ -189,3 +189,17 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Local folders follow the code: `data/` and `.venv/` sit at the root.
 - The repo stays private until Kartik makes it public.
 - The brief is required again (replaces the pause in D20): Claude Max builds `brief/brief.pdf`.
+
+## D26: Offline testing: nothing at test time needs internet; the dashboard ships ready to run
+- The testers have no internet, so no feature may need it, and a clean clone must run without downloads.
+- Live mode is removed (`bridge/live.py` and its tests; replaces the live part of D24). The 'Today (live)' start day
+  is not built. IMERG self-correction is not built. The repo calls no weather API.
+- Shipped in git because a clean clone could not get them offline (plain git, no LFS):
+  - the processed Bengaluru layers `data/city/processed/blr_layers/` (38 MB; DEM, land cover, drains, lakes,
+    buildings, population; no weather data). Caches and `raw/` stay gitignored;
+  - the built web dashboard `dashboard/web/dist/` (no `npm ci` needed) and its baked assets in
+    `dashboard/web/public/geo` and `public/photos` (no bake needed).
+- Only Claude Max rebuilds and commits `dashboard/web/dist/`, when merging a web change. Do not commit `dist/` in
+  your PRs; it would conflict.
+- The kit `.nc` file never goes into git: the testers have it.
+- `tools/repo_scan.py` has named exceptions for the city layers and for the display labels in the web assets.
