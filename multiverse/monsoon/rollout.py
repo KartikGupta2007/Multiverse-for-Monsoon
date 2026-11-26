@@ -36,7 +36,8 @@ def load(weights_dir: str | Path | None = None) -> None:
     net.eval()
     st = np.load(wd / "static.npz")
     _M.update(net=net, norm=Norm(cfg["mean"], cfg["std"]),
-              static=torch.tensor(static_planes(st["lsm"], st["orog"])))
+              static=torch.tensor(static_planes(st["lsm"], st["orog"])),
+              tp_factor=np.asarray(cfg.get("tp_factor", [1.0]), np.float32))
     MODEL_NAME = cfg.get("name", "monsoon-cnn")
 
 
@@ -58,5 +59,8 @@ def simulate(init_states, doy_sincos, steps: int, perturbation=None) -> np.ndarr
     with torch.inference_mode():
         z = torch.tensor(norm.to_model(x))[None]
         d = torch.tensor(np.asarray(doy_sincos, np.float32))[None]
-        out = norm.to_phys_t(_M["net"].rollout(z, _M["static"], d, int(steps)))[0]
-    return out.numpy().astype(np.float32)
+        out = norm.to_phys_t(_M["net"].rollout(z, _M["static"], d, int(steps)))[0].numpy()
+    # heavy-rain calibration on the output only (the rollout itself ran unscaled); last factor for longer leads
+    f = _M["tp_factor"]
+    out[:, 1] *= f[np.minimum(np.arange(int(steps)), len(f) - 1)][:, None, None]
+    return out.astype(np.float32)

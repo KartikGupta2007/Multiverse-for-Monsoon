@@ -37,5 +37,18 @@
   ]
  },
  "seed": 0,
- "name": "monsoon-cnn-v0"
+ "name": "monsoon-cnn-v0-cal",
+ "tp_factor": [
+  1.25,
+  1.383,
+  1.517,
+  1.65,
+  1.662,
+  1.675,
+  1.688,
+  1.7,
+  1.7,
+  1.7
+ ],
+ "tp_factor_note": "rain x factor per lead on the OUTPUT only (not fed back); chosen on validation years by eval.rain_calibration (#41), same factor when fitted on 2018 or 2019 alone"
 }
