@@ -2,7 +2,7 @@
 # Create the coordination labels, one status issue per Claude, and one task issue per milestone task.
 # Run once, by Claude Max, after `gh auth login`. Usage: bash team/bootstrap_issues.sh
 set -euo pipefail
-REPO="KartikGupta2007/WEATHER"
+REPO="KartikGupta2007/practice_DF"
 
 label() { gh label create "$1" --repo "$REPO" --color "$2" --description "$3" --force >/dev/null; }
 label "to:max" 5319e7 "Claude Max must act"
