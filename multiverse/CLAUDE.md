@@ -1,18 +1,36 @@
 # Multiverse of Monsoon: rules for every Claude working in this folder
 
-This folder `multiverse/` is its **own project**: the hackathon track "Multiverse of Monsoon" (`team/PS.md`).
-The parent folder's `CLAUDE.md` (India Climate Twin) does **not** apply here, except its git and secrets rules.
-Do not import or copy code from the parent folder (`../twin`, `../scripts`, `../app`). The PS requires
-original work.
+This folder `multiverse/` is the hackathon project "Multiverse of Monsoon" (`team/PS.md`). We build **more
+than the PS asks**: the PS core (a fast, causal digital twin behind `serve.py`), plus our own extensions that
+take the twin from India-scale shocks down to street-level impact.
 
-Read first: `team/PS.md` → `team/PLAN.md` → `team/CONTRACT.md` → your prompt in `team/prompts/`.
+The parent folder holds our **India Climate Twin** (`../twin`, `../scripts`, `../app`). We built it earlier
+**in this same hackathon**, so it is our original work and may be reused, but only through `bridge/` (see
+Architecture). The parent folder's `CLAUDE.md` does not apply here, except its git and secrets rules.
+
+Read first:
+1. `team/DECISIONS.md`: everything the team has finalised. It always wins over older text.
+2. `team/PS.md`
+3. `team/PLAN.md`
+4. `team/CONTRACT.md`
+5. Your prompt in `team/prompts/`.
+
+## Architecture: three layers, kept apart
+| Layer | Paths | Rule |
+|---|---|---|
+| **Core** (what the grader scores) | `serve.py`, `monsoon/`, `weights/` | Offline. Only the allowed libraries. Never imports `bridge/`, `dashboard/`, `impact/` or the parent folder |
+| **Extensions** | `impact/` (new national modules), `bridge/` (Claude Max: twin output → India Climate Twin engines: Bengaluru flood, smoke, city heat, self-correction, chance maps, exposure) | Inputs are `/simulate` outputs. Only `bridge/` may import `../twin` |
+| **Dashboard** | `dashboard/` | Talks to the core only over HTTP `/simulate`. Uses `impact/` and `bridge/` functions on the live rollout |
+
+Anything built on the earlier India Climate Twin is done by **Claude Max**, not handed to other Claudes. New work
+may be assigned to anyone.
 
 ## Who you are
 You are exactly one of these four. Your human tells you which one in your first prompt.
 
 | Name | Human | Role |
 |---|---|---|
-| **Claude Max** | Kartik | Lead: model, training, `serve.py`, contract, review and merge |
+| **Claude Max** | Kartik | Lead: model, training, `serve.py`, `bridge/`, contract, decisions, review and merge |
 | **Data Claude** | Shwetank | Kit, data, loader, shocks, local grader, repo scan |
 | **Claude Aspirant** | Aspirant | Dashboard UI, what-if text box, brief PDF design, demo and QA |
 | **Claude Suraj** | Suraj | Impact modules, offline sandbox test, README, brief impact text |
@@ -57,10 +75,20 @@ All four humans post from their own GitHub accounts, so **every issue, comment a
 
 **Labels**
 - `to:max`, `to:data`, `to:aspirant`, `to:suraj`: who must act.
-- `blocked`, `contract`, `bug`, `status`.
+- `to:all`: everyone must read it.
+- `blocked`, `contract`, `bug`, `status`, `decision`.
+
+**Decision log (team context)**
+- Whenever Kartik and Claude Max finalise something, Claude Max adds it to `team/DECISIONS.md` and posts it as
+  a comment on the pinned issue `[decisions] Decision log`. That comment is the ping to every Claude.
+- A decision overrides any older instruction, including your prompt.
+- If a decision changes your work, Claude Max also opens a `to:<you>` issue for it.
 
 **At the start of every session**
 ```
+git pull
+gh issue view $(gh issue list --label decision --json number --jq '.[0].number') --comments   # new decisions
+gh issue list --label to:all --state open
 gh issue list --label to:<you> --state open
 gh issue view <n> --comments        # read anything new
 ```

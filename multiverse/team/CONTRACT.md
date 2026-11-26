@@ -94,6 +94,17 @@ def crop_water_stress(rollout, init_states, doy_sincos) -> dict[str, np.ndarray]
 def parse(text: str) -> dict | None        # English sentence -> ShockSpec (+ optional "steps"), or None
 ```
 
+### `bridge/` (Max): dashboard side only; the one place allowed to import the parent `twin` engines
+```python
+def assimilate(init_states, obs) -> np.ndarray                 # OI blend; obs = [{"lat", "lon", "channel", "value"}]; returns new init_states
+def ensemble(simulate, init_states, doy_sincos, steps, n=10) -> dict   # simulate = the dashboard's HTTP client function;
+                                                               # returns mean, spread, chance maps (heavy rain, heatwave)
+def people_affected(flags: np.ndarray) -> dict                  # flags [steps, 32, 36] bool -> people per step, national
+def city_flood(rollout, init_states, day: int, city="blr") -> dict   # depth map, hotspots, people/buildings exposed
+def city_heat(rollout, init_states, day: int, city="blr") -> dict
+def smoke(rollout, fires: list[dict], day: int) -> dict         # fires = [{"lat", "lon", "hectares"}]; PM2.5/AQI maps
+```
+
 ## 4. HTTP (from the PS; the kit's `API_CONTRACT.md` wins if it differs)
 - `POST /health` → `{"status": "ready", "model_name": "..."}` once loaded.
 - `POST /simulate` with `{"init_states": [3,6,32,36], "doy_sincos": [2], "steps": n, "perturbation": [6,32,36] | null}`

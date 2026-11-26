@@ -10,13 +10,30 @@
 ## Ownership (paths are relative to `multiverse/`)
 | Name | Heavy / light | Owns |
 |---|---|---|
-| **Claude Max** (Kartik) | heavy | `serve.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/bootstrap_issues.sh`, `team/CONTRACT.md`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
+| **Claude Max** (Kartik) | heavy | `serve.py`, `bridge/`, `team/DECISIONS.md`, `tests/test_bridge*.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/bootstrap_issues.sh`, `team/CONTRACT.md`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
 | **Data Claude** (Shwetank) | heavy | `monsoon/data.py`, `monsoon/regions.py`, `eval/`, `tools/repo_scan.py`, `team/DATA_REPORT.md`, `team/SCOREBOARD.md`, `tests/test_data*.py`, `tests/test_regions.py`, `tests/test_eval*.py` |
-| **Claude Aspirant** | light | `dashboard/` (UI is theirs to design), `dashboard/whatif.py`, `dashboard/DEMO.md`, `brief/page2_viz.md`, `brief/brief.pdf` (design + assembly), `tests/test_whatif.py` |
+| **Claude Aspirant** | light | `dashboard/` (UI is theirs to design, incl. the City zoom page, dose-response curve, sensitivity map, physics health panel), `dashboard/whatif.py`, `dashboard/DEMO.md`, `brief/page2_viz.md`, `brief/brief.pdf` (design + assembly), `tests/test_whatif.py` |
 | **Claude Suraj** | light | `impact/`, `tools/sandbox_test.sh`, `tools/Dockerfile.sandbox`, `README.md`, `brief/page2_impact.md`, `tests/test_impact*.py` |
 
 Coordination runs through GitHub issues (`CLAUDE.md` → Communication). Claude Max opens the first task issue for
 every milestone task below; each Claude has a `[status] <name>` issue (label `status`).
+
+## Extensions (USPs): bigger than the PS (`team/DECISIONS.md` D4–D7)
+These start after M1 (T+6 h) and never delay the Stage 1 gate.
+
+| USP | What the judge sees | Built by |
+|---|---|---|
+| India → street | A national shock, then Bengaluru flood depth, plus people and buildings affected | Max (`bridge/`), Aspirant (City zoom page) |
+| Smoke on twin winds | A parali or forest-fire plume carried by the rollout's winds | Max (`bridge/`), Aspirant (page) |
+| City heat under a shock | Bengaluru heat map from the twin's t2m anomaly | Max (`bridge/`), Aspirant (page) |
+| Self-correcting twin | Drop an observation, then OI updates the start state, then rerun | Max (`bridge/`), Aspirant (UI) |
+| Chance maps | Probability of heavy rain or heatwave from a 10-member initial-condition ensemble | Max (`bridge/`), Aspirant (UI) |
+| People affected (national) | Population on the 32×36 grid × hazard flags | Max (`bridge/`) |
+| National impact | Heat stress, heavy rain, crop water stress | Suraj (`impact/`) |
+| Dose-response curve | Shock size vs all-India response | Aspirant |
+| Sensitivity map | Which region's shock moves a target most | Aspirant |
+| Physics health panel | Rain ≥ 0, drift, moisture budget, live | Aspirant |
+| What-if text box | Plain English → shock | Aspirant |
 
 ## Data decision
 - We train **only on the provided dataset**.
