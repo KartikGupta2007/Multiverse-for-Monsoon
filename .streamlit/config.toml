@@ -1,0 +1,19 @@
+[theme]
+base = "dark"
+primaryColor = "#F6A623"
+backgroundColor = "#050A14"
+secondaryBackgroundColor = "#0B1322"
+textColor = "#E7EEF8"
+font = "Sora:https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&display=swap, sans-serif"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
+headingFontWeights = 600
+borderColor = "#1A2740"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"

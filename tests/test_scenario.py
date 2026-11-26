@@ -1,0 +1,206 @@
+import copy
+import json
+import sys
+import types
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import xarray as xr
+from rasterio.transform import from_origin
+from shapely.geometry import Point, box
+
+import twin
+from twin import scenario
+
+
+# ---------------- validate ----------------
+
+def test_validate_rejects_with_reasons():
+    ok, rej = scenario.validate([
+        {"target": "forcing", "var": "earthquake", "op": "set", "value": 7},
+        {"target": "unsupported", "what": "cloud seeding"},
+        {"type": "teleport"},
+        {"target": "forcing", "var": "rain", "op": "set", "value": -5},
+        {"target": "forcing", "var": "rh", "op": "set", "value": 120},
+        {"target": "forcing", "var": "tmax", "op": "mul", "value": 2},
+        {"target": "forcing", "var": "rain", "op": "shift_days", "value": 2},
+        {"type": "narrow_drain", "name": "Koramangala", "pct": 150},
+        {"type": "build", "kind": "factory"},  # no place
+        {"type": "build", "kind": "castle", "geom": box(0, 0, 1, 1)},
+        {"type": "remove_lake"},
+    ])
+    assert ok == []
+    reasons = [r for _, r in rej]
+    assert reasons[0] == "Ye twin ye model nahi karta: earthquake"
+    assert reasons[1] == "Ye twin ye model nahi karta: cloud seeding"
+    assert reasons[2] == "Ye twin ye model nahi karta: teleport"
+    assert "negative" in reasons[3] and "0–100" in reasons[4]
+    assert "pct" in reasons[7] and "geom missing" in reasons[8] and "kind" in reasons[9]
+    assert len(rej) == 11
+
+
+def test_validate_accepts_and_normalises():
+    gj = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+    edits = [
+        {"target": "forcing", "var": "rain", "op": "mul", "value": 1.5, "when": {"days": 3}},
+        {"target": "land", "type": "plant_trees", "geom": gj, "ndvi_add": 0.3},
+        {"type": "narrow_drain", "name": "Koramangala", "pct": 30},
+        {"type": "add_impervious", "pct": 20},
+        {"type": "burn", "where": {"type": "state", "name": "Punjab"}, "area_ha": 10000, "fuel": "rice_straw"},
+    ]
+    before = copy.deepcopy(edits)
+    ok, rej = scenario.validate(edits)
+    assert rej == [] and len(ok) == 5
+    assert ok[1]["geom"].geom_type == "Polygon" and "target" not in ok[1]
+    assert edits == before  # input not mutated
+
+
+# ---------------- apply_forcing ----------------
+
+def test_apply_forcing_ops():
+    f0 = {"rain_mm": 100.0, "duration_h": 24.0, "tmax": 34.0, "rh": 60.0,
+          "wind": {"speed": 3.0, "dir_deg": 270.0}, "blh": 800.0,
+          "season": {"rain": [1.0, 2.0, 3.0, 4.0], "tmax": [30.0] * 4}}
+    E = lambda var, op, value, **kw: {"target": "forcing", "var": var, "op": op, "value": value, **kw}
+    f = scenario.apply_forcing([E("rain", "set", 150, unit="mm/day", when={"days": 3}), E("tmax", "add", 2),
+                                E("rh", "add", 50), E("wind_dir", "add", 180), E("wind_speed", "mul", 0.5),
+                                E("blh", "mul", 0.25), E("monsoon_onset", "shift_days", 2)], f0)
+    assert f["rain_mm"] == 450 and f["duration_h"] == 72
+    assert f["tmax"] == 36 and f["rh"] == 100  # clipped
+    assert f["wind"] == {"speed": 1.5, "dir_deg": 90.0} and f["blh"] == 200
+    assert f["monsoon_onset_shift_days"] == 2
+    np.testing.assert_array_equal(f["season"]["rain"], [0, 0, 1, 2])
+    np.testing.assert_array_equal(f["season"]["tmax"], [32] * 4)
+    assert f0["rain_mm"] == 100 and f0["wind"]["dir_deg"] == 270  # copy
+    g = scenario.apply_forcing([E("rain", "mul", 1.5), E("tmin", "add", 1)], {"rain_mm": np.array([10.0, 20.0])})
+    np.testing.assert_array_equal(g["rain_mm"], [15, 30])
+    assert "tmin" not in g and any("tmin" in n for n in g["notes"])
+
+
+# ---------------- run with stand-in engines ----------------
+
+T = from_origin(77.0, 13.0, 0.01, 0.01)
+
+
+@pytest.fixture
+def engines(monkeypatch):
+    def install(name, **attrs):
+        mod = types.SimpleNamespace(**attrs)
+        monkeypatch.setitem(sys.modules, f"twin.{name}", mod)
+        monkeypatch.setattr(twin, name, mod, raising=False)
+
+    def apply_edits(layers, edits):
+        L = copy.deepcopy(layers)
+        for e in edits:
+            if e["type"] == "add_impervious":
+                L.imperv = L.imperv + e["pct"] / 100
+            if e["type"] == "build" and e["kind"] == "factory":
+                L.sources = L.sources + [{"lon": 77.01, "lat": 12.99, "pm25_kg_h": 5.0}]
+        return L, [f"done {e['type']}" for e in edits]
+
+    calls = []
+    install("land", apply_edits=apply_edits, resolve_place=lambda name, layers=None: (None, None))
+    install("flood", HOTSPOT_DEPTH_M=0.3, prepare=lambda layers: "hydro",
+            run=lambda layers, hydro, rain_mm, duration_h: layers.imperv * rain_mm / 100)
+    install("smoke", PRESETS={"rice_straw": {"fuel_t_ha": 6.0, "combustion": 0.8, "ef_g_kg": 10.0}},
+            fire_emission_kg=lambda area_ha, fuel_t_ha, combustion, ef_g_kg: area_ha * fuel_t_ha * combustion * ef_g_kg,
+            run=lambda sources, wind, blh, bbox: calls.append((sources, wind, blh, bbox)) or
+            xr.DataArray(np.full((2, 2, 2), 10.0 * len(sources)), dims=("time", "lat", "lon")))
+    install("heat", lst_delta=lambda b, a: (a.imperv - b.imperv) * 10, air_delta=lambda d, cell_m: d * 0.3,
+            heat_index=lambda t, rh: t + rh / 100, heatwave=lambda t, n: (t - n > 4.5).astype(int))
+    install("vegetation", angstrom_index=lambda rh, t: rh / 20 + (27 - t) / 10,
+            crop_season=lambda **kw: {"yield_loss": 0.1})
+    return calls
+
+
+def _base(**kw):
+    layers = types.SimpleNamespace(
+        dem=np.zeros((2, 2)), imperv=np.array([[0.0, 0.5], [1.0, 0.2]]), ndvi=np.zeros((2, 2)),
+        transform=T, cell_area_m2=900.0, sources=[],
+        assets=gpd.GeoDataFrame({"name": ["Underpass A"], "type": ["underpass"], "geometry": [Point(77.015, 12.985)]},
+                                crs="EPSG:4326"))
+    return {"layers": layers, "hydro": None, "forcing": {"rain_mm": 100.0, "duration_h": 24.0}, "fires": None, **kw}
+
+
+def test_run_land_only_adds_scale_note(engines):
+    r = scenario.run([{"type": "add_impervious", "pct": 20}], _base(ensemble_n=4))
+    assert r["engines_run"] == ["flood", "heat", "vegetation"]
+    assert scenario.SCALE_NOTE in r["notes"] and "done add_impervious" in r["notes"]
+    np.testing.assert_allclose(r["flood"]["depth"], [[0.2, 0.7], [1.2, 0.4]])
+    assert r["flood"]["flooded_ha"] == pytest.approx(3 * 0.09)
+    assert r["flood"]["assets"].loc[0, "name"] == "Underpass A"  # cell (1,1): depth 0.4
+    np.testing.assert_allclose(r["heat"]["lst_delta"], 2.0)
+    assert r["smoke"] is None
+
+
+def test_run_forcing_and_rejected(engines):
+    r = scenario.run([{"target": "forcing", "var": "rain", "op": "mul", "value": 2},
+                      {"target": "unsupported", "what": "earthquake"}], _base(ensemble_n=4))
+    assert r["engines_run"] == ["flood", "vegetation"]
+    assert r["forcing"]["rain_mm"] == 200
+    assert r["rejected"][0][1] == "Ye twin ye model nahi karta: earthquake"
+    assert scenario.SCALE_NOTE not in r["notes"]
+
+
+def test_run_smoke_from_fires_burn_and_factory(engines):
+    fires = [{"lon": 75.0, "lat": 30.0, "pm25_kg": 100.0}]
+    base = _base(fires=fires, forcing={"wind": {"speed": 3, "dir_deg": 300}, "blh": 500})
+    r = scenario.run([{"type": "scale_fires", "factor": 0.5},
+                      {"type": "burn", "geom": box(75, 30, 75.01, 30.01), "area_ha": 10, "fuel": "rice_straw"},
+                      {"type": "build", "kind": "factory", "geom": box(77.0, 12.98, 77.01, 12.99)},
+                      {"type": "plant_trees", "where": {"type": "ward", "name": "Koramangala"}}], base)
+    sources, wind, blh, bbox = engines[0]
+    assert sources[0]["pm25_kg"] == 50  # scaled
+    assert sources[1]["pm25_kg_h"] == 5.0  # factory from land
+    assert sources[2]["pm25_kg"] == 10 * 6 * 0.8 * 10 and sources[2]["lon"] == pytest.approx(75.005)
+    assert bbox == pytest.approx((77.0, 12.98, 77.02, 13.0))
+    assert r["smoke"]["max_pm25"] == 30
+    assert any("Koramangala" in n for n in r["notes"])  # unplaced edit noted, not sent to land
+    assert "flood" not in r["engines_run"] or r["flood"] is None
+
+
+def test_baseline_and_compare(engines):
+    a = scenario.run([], _base(ensemble_n=4))
+    b = scenario.run([{"type": "add_impervious", "pct": 20}], _base(ensemble_n=4))
+    assert a["engines_run"] == ["flood"]
+    c = scenario.compare(a, b)
+    np.testing.assert_allclose(c["maps"]["flood_depth"], 0.2)
+    np.testing.assert_allclose(c["maps"]["heat_lst_delta"], 2.0)
+    t = c["table"].set_index("metric")
+    assert t.loc["flooded_ha", "A"] == pytest.approx(0.18) and t.loc["flooded_ha", "delta"] == pytest.approx(0.09)
+    assert t.loc["mean_lst_delta_c", "B"] == pytest.approx(2.0)
+
+
+# ---------------- parse_text (mocked Anthropic client) ----------------
+
+def test_parse_text_mocked(monkeypatch):
+    nulls = {k: None for k in scenario.EDIT_SCHEMA["properties"]["edits"]["items"]["required"]}
+    out = {"edits": [
+        {**nulls, "target": "land", "type": "remove_lake", "name": "Bellandur", "replace_with": "built"},
+        {**nulls, "target": "forcing", "var": "rain", "op": "set", "value": 150, "when": {"days": 3, "hours": None}},
+        {**nulls, "target": "land", "type": "plant_trees"},
+        {**nulls, "target": "unsupported", "what": "earthquake"},
+    ]}
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, api_key):
+            seen["key"] = api_key
+            self.beta = types.SimpleNamespace(messages=types.SimpleNamespace(create=self.create))
+
+        def create(self, **kw):
+            seen.update(kw)
+            return types.SimpleNamespace(stop_reason="end_turn",
+                                         content=[types.SimpleNamespace(type="text", text=json.dumps(out))])
+
+    import anthropic
+    monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    edits = scenario.parse_text("Bellandur jheel bhar do aur 3 din 150 mm baarish")
+    assert seen["key"] == "test-key" and seen["model"] == "claude-opus-5-5"
+    assert seen["output_config"]["format"]["schema"] is scenario.EDIT_SCHEMA
+    assert edits[0] == {"type": "remove_lake", "name": "Bellandur", "replace_with": "built"}
+    assert edits[1] == {"target": "forcing", "var": "rain", "op": "set", "value": 150.0, "when": {"days": 3}}
+    assert "geom missing" in edits[2]["rejected"]
+    assert edits[3]["rejected"] == "Ye twin ye model nahi karta: earthquake"
