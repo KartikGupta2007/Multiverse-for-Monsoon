@@ -2,3 +2,5 @@
 streamlit
 plotly
 requests
+# City zoom tab only: the India Climate Twin packages from the WEATHER root requirements.txt (geopandas, rasterio,
+# pysheds, ...) and its city data in WEATHER/data/. Without them the tab shows a note and the national panels still work.
