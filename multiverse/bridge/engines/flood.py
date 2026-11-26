@@ -232,19 +232,43 @@ def run(layers, hydro: Hydro, rain_mm, duration_h: float, lake_fill: float = 0.0
     wet week, as in early Sept 2022 when Bengaluru's tanks were overflowing before the 4-5 Sept storm).
     """
     A = layers.cell_area_m2
-    valid = hydro.unit >= 0
-    q = runoff_mm(rain_mm, layers.cn())
+    pre = _static(layers, hydro)
+    q = runoff_mm(rain_mm, pre["cn"])
     q = np.broadcast_to(q, layers.shape)
-    v_in = np.bincount(hydro.unit[valid], weights=(q[valid] / 1000.0) * A, minlength=hydro.n_units)
-    storage = np.bincount(hydro.unit[valid], weights=layers.lake_storage_depth()[valid] * A, minlength=hydro.n_units)
-    storage = storage * (1.0 - float(np.clip(lake_fill, 0.0, 1.0)))
-    drained = unit_capacity(layers, hydro) * CAPACITY_FACTOR * duration_h * 3600.0
+    v_in = np.bincount(pre["unit_valid"], weights=(q[pre["valid"]] / 1000.0) * A, minlength=hydro.n_units)
+    storage = pre["storage"] * (1.0 - float(np.clip(lake_fill, 0.0, 1.0)))
+    drained = pre["capacity"] * CAPACITY_FACTOR * duration_h * 3600.0
+    excess = route(v_in, storage, drained, hydro, pre["hold"])
+    return fill_sorted(hydro, pre["include"], excess, A)
+
+
+_STATIC: dict = {}  # id(layers) -> (weakref to layers, id(hydro), constants); see _static
+
+
+def _static(layers, hydro) -> dict:
+    """The parts of run() that depend only on the city and its drainage, not on the storm: computed once per
+    (layers, hydro) pair, so an ensemble of storms does not redo them (identical results, about half the time).
+    Keyed by object identity and checked through a weak reference, so an edited copy of the city (decision lab)
+    never reuses another city's constants."""
+    import weakref
+    hit = _STATIC.get(id(layers))
+    if hit is not None and hit[0]() is layers and hit[1] == id(hydro):
+        return hit[2]
+    A = layers.cell_area_m2
+    valid = hydro.unit >= 0
     include = layers.lake_id.ravel() == 0  # lakes = storage, not flood ground
     flat_u, flat_h = hydro.unit.ravel(), hydro.hand.ravel()
     ok = (flat_u >= 0) & np.isfinite(flat_h) & include
-    hold = np.bincount(flat_u[ok], weights=np.maximum(FLOODPLAIN_STAGE_M - flat_h[ok], 0.0) * A, minlength=hydro.n_units)
-    excess = route(v_in, storage, drained, hydro, hold)
-    return fill_sorted(hydro, include, excess, A)
+    pre = {"cn": layers.cn(), "valid": valid, "unit_valid": hydro.unit[valid], "include": include,
+           "storage": np.bincount(hydro.unit[valid], weights=layers.lake_storage_depth()[valid] * A,
+                                  minlength=hydro.n_units),
+           "capacity": unit_capacity(layers, hydro),
+           "hold": np.bincount(flat_u[ok], weights=np.maximum(FLOODPLAIN_STAGE_M - flat_h[ok], 0.0) * A,
+                               minlength=hydro.n_units)}
+    if len(_STATIC) > 16:
+        _STATIC.clear()
+    _STATIC[id(layers)] = (weakref.ref(layers), id(hydro), pre)
+    return pre
 
 
 def fill_sorted(hydro: Hydro, include: np.ndarray, volume: np.ndarray, cell_area: float) -> np.ndarray:
