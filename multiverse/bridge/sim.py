@@ -3,6 +3,8 @@
 Dashboard side only (team/CONTRACT.md 'bridge/'). Never imported by serve.py or monsoon/.
 The OI formula mirrors twin.national.assimilate.oi_points from our India Climate Twin (same hackathon).
 """
+from pathlib import Path
+
 import numpy as np
 
 LAT = np.arange(6.5, 37.5 + 1e-9, 1.0)
@@ -87,3 +89,17 @@ def ensemble(simulate, init_states, doy_sincos, steps: int, n: int = 10, seed: i
     mem = np.stack(runs)
     chance = {k: (mem[:, :, c] > thr).mean(axis=0) for k, (c, thr) in thresholds.items()}
     return {"members": mem, "mean": mem.mean(0), "spread": mem.std(0), "chance": chance}
+
+
+POPULATION = Path(__file__).resolve().parent.parent / "extras" / "population_1deg.npz"  # Data Claude, issue #40
+
+
+def people_affected(flags: np.ndarray, people: np.ndarray | None = None) -> dict:
+    """flags [steps, 32, 36] (bool, e.g. heatwave or heavy rain per cell and day) -> people under the flag.
+
+    Returns {"per_day": [steps], "any_day": people in cells flagged on at least one day}.
+    """
+    if people is None:
+        people = np.load(POPULATION)["people"]
+    f = np.asarray(flags, bool)
+    return {"per_day": (f * people[None]).sum(axis=(1, 2)), "any_day": float(people[f.any(axis=0)].sum())}

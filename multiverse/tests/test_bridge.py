@@ -59,3 +59,10 @@ def test_hourly_wind_holds_daily_values():
     roll[0, 2], roll[1, 2] = 3.0, -1.0
     w = city._hourly_wind(roll, 1, 30)
     assert w.sizes["time"] == 31 and float(w.u10[23, 0, 0]) == 3.0 and float(w.u10[24, 0, 0]) == -1.0
+
+
+def test_people_affected_counts_flagged_cells():
+    people = np.zeros((32, 36)); people[0, 0], people[1, 1] = 100.0, 50.0
+    flags = np.zeros((2, 32, 36), bool); flags[0, 0, 0] = True; flags[1, 0, 0] = flags[1, 1, 1] = True
+    r = sim.people_affected(flags, people)
+    assert list(r["per_day"]) == [100.0, 150.0] and r["any_day"] == 150.0
