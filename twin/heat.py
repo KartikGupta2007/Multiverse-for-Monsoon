@@ -18,6 +18,16 @@ DEFAULT_COEFS = {
 }
 
 
+def current_coefs() -> dict:
+    """MODIS-calibrated coefficients (data/processed/heat_coefs.json, scripts/calibrate_heat.py) if present,
+    else the rough literature DEFAULT_COEFS."""
+    import json
+
+    from twin import config
+    p = config.PROCESSED / "heat_coefs.json"
+    return json.loads(p.read_text()) if p.exists() else dict(DEFAULT_COEFS)
+
+
 def _lst_anom(L, c):
     """LST anomaly per cell. Water cells ignore NDVI/imperv/albedo (their temperature is set by evaporation)."""
     water = L.lulc == WATER

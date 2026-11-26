@@ -323,7 +323,7 @@ def _heat(before, after, forcing, land_changed):
     out = {}
     air = 0.0
     if land_changed:
-        out["lst_delta"] = heat.lst_delta(before, after)
+        out["lst_delta"] = heat.lst_delta(before, after, heat.current_coefs())
         out["air_delta"] = air = heat.air_delta(out["lst_delta"], math.sqrt(after.cell_area_m2))
     if "tmax" in forcing:
         t = forcing["tmax"] + air

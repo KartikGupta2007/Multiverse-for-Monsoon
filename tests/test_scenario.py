@@ -107,7 +107,8 @@ def engines(monkeypatch):
             fire_emission_kg=lambda area_ha, fuel_t_ha, combustion, ef_g_kg: area_ha * fuel_t_ha * combustion * ef_g_kg,
             run=lambda sources, wind, blh, bbox: calls.append((sources, wind, blh, bbox)) or
             xr.DataArray(np.full((2, 2, 2), 10.0 * len(sources)), dims=("time", "lat", "lon")))
-    install("heat", lst_delta=lambda b, a: (a.imperv - b.imperv) * 10, air_delta=lambda d, cell_m: d * 0.3,
+    install("heat", lst_delta=lambda b, a, c=None: (a.imperv - b.imperv) * 10, current_coefs=lambda: {},
+            air_delta=lambda d, cell_m: d * 0.3,
             heat_index=lambda t, rh: t + rh / 100, heatwave=lambda t, n: (t - n > 4.5).astype(int))
     install("vegetation", angstrom_index=lambda rh, t: rh / 20 + (27 - t) / 10,
             crop_season=lambda **kw: {"yield_loss": 0.1})

@@ -168,3 +168,27 @@ def test_load_imerg_uses_previous_utc_day(tmp_path, monkeypatch):
                                                                coords={"lat": lat, "lon": lon}, dims=("lat", "lon")))
     out = data.load_imerg("2022-09-05")  # IMD day 5 Sept = IMERG UTC day 4 Sept
     assert out.dims == ("lat", "lon") and float(out.mean()) == 69.0
+
+
+def test_load_period_joins_archive_and_realtime_and_fills_lag(monkeypatch):
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+    from twin.national import data
+    lat, lon = [10.0, 10.25], [70.0, 70.25]
+
+    def cube_for(times, val):
+        return xr.Dataset({v: (("time", "lat", "lon"), np.full((len(times), 2, 2), val, "float32")) for v in data.VARS},
+                          coords={"time": times, "lat": lat, "lon": lon})
+
+    archive = cube_for(pd.date_range("2025-12-25", "2025-12-31"), 1.0)
+    rt = cube_for(pd.date_range("2026-01-01", "2026-01-03"), 2.0)
+    rt["tmax"][-1] = np.nan  # IMD has not published the last day's tmax yet
+    monkeypatch.setattr(data, "load_cube", lambda: archive)
+    monkeypatch.setattr(data, "load_realtime", lambda s, e: rt.sel(time=slice(s, e)))
+    monkeypatch.setattr(data, "land_mask", lambda: xr.DataArray(np.ones((2, 2), bool), coords={"lat": lat, "lon": lon},
+                                                               dims=("lat", "lon")))
+    st = data.load_state("2026-01-03", days=7)
+    assert [str(t)[:10] for t in st.time.values][0] == "2025-12-28"
+    assert float(st["rain"].isel(time=-1).mean()) == 2.0 and float(st["rain"].isel(time=0).mean()) == 1.0
+    assert st.attrs["filled"] == ["tmax 2026-01-03"] and float(st["tmax"].isel(time=-1).mean()) == 2.0
