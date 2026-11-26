@@ -1,82 +1,76 @@
-"""OpenAQ v3 hourly PM2.5 (CPCB stations etc.) for smoke-event cities (needs OPENAQ_API_KEY in .env).
-Finds PM2.5 locations in each city bbox (GET /v3/locations?bbox=..&parameters_id=2), then pages
-through GET /v3/sensors/{id}/hours for the event window. One CSV per city.
-Run: .venv/bin/python scripts/download_openaq.py"""
+"""Download hourly PM2.5 (CPCB stations via OpenAQ v3) for the two smoke events (DATA_SOURCES.md section 4).
+
+Needs OPENAQ_API_KEY in .env.
+
+KNOWN GAP (checked 2026-11-25): OpenAQ has no CPCB data for 2024. Station sensors stop in 2018 and restart
+in Feb 2025 (e.g. R K Puram: sensor 35 ends 2018-02-21, sensor 12234787 starts 2025-02-18). So this script
+returns ~nothing for the 2024 events; get those from CPCB CCR instead. It still works for 2025+ / live data.
+Run:  .venv/bin/python -u scripts/download_openaq.py   (from the repo root; safe to re-run)
+"""
+import csv
+import datetime as dt
+import json
 import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
-import pandas as pd
-import requests
+from download_open_data import RAW, source_txt
 
-from _common import RAW, env, write_source
-
-API = "https://api.openaq.org/v3"
-PM25 = 2  # OpenAQ parameter id for pm25
-LIMIT = 1000
-# city -> (bbox lon_min, lat_min, lon_max, lat_max, start, end); windows = EVENTS delhi_smog_2024 / uk_fire_2024
-CITIES = {
-    "delhi": ((76.84, 28.40, 77.35, 28.88), "2024-10-15", "2024-11-30"),
-    "dehradun": ((77.90, 30.20, 78.15, 30.45), "2024-04-01", "2024-05-31"),
-    "haldwani": ((79.40, 29.10, 79.60, 29.30), "2024-04-01", "2024-05-31"),
+PM25 = 2  # OpenAQ parameter id for pm25 (ug/m3)
+# region: (location query, first day, last day). No station within 25 km of Haldwani, so Uttarakhand uses its whole box.
+REGIONS = {
+    "delhi": ({"coordinates": "28.6139,77.2090", "radius": 25000}, dt.date(2024, 10, 15), dt.date(2024, 11, 30)),
+    "uttarakhand": ({"bbox": "77.5,28.7,81.1,31.5"}, dt.date(2024, 4, 1), dt.date(2024, 5, 31)),
 }
+COLS = ["location_id", "location_name", "provider", "sensor_id", "lat", "lon", "datetime_from_utc", "pm25_ugm3"]
 
 
-def get(session: requests.Session, path: str, **params) -> dict:
-    for _ in range(5):
-        r = session.get(f"{API}{path}", params=params, timeout=60)
-        if r.status_code == 429:  # free tier: 60 req/min, 2000 req/h
-            wait = int(float(r.headers.get("x-ratelimit-reset", 60) or 60)) + 1
-            print(f"  rate limited, sleeping {wait}s")
-            time.sleep(wait)
-            continue
-        r.raise_for_status()
-        time.sleep(1.1)
-        return r.json()
-    raise RuntimeError(f"OpenAQ kept rate-limiting {path}")
+def get(key, path, **query):
+    time.sleep(1.1)  # free tier: 60 requests per minute
+    url = f"https://api.openaq.org/v3/{path}?{urllib.parse.urlencode(query)}"
+    req = urllib.request.Request(url, headers={"X-API-Key": key})
+    return json.load(urllib.request.urlopen(req, timeout=120))["results"]
 
 
-def hours(session, sensor_id: int, start: str, end: str) -> list[dict]:
-    rows, page = [], 1
-    to = (pd.Timestamp(end) + pd.Timedelta(days=1)).date().isoformat()  # end date inclusive
-    while True:
-        res = get(session, f"/sensors/{sensor_id}/hours", datetime_from=start, datetime_to=to,
-                  limit=LIMIT, page=page)["results"]
-        rows += res
-        if len(res) < LIMIT:
-            return rows
-        page += 1
+def active(loc, first, last):
+    """True if the station reported anything between first and last."""
+    a, b = (loc.get("datetimeFirst") or {}).get("utc"), (loc.get("datetimeLast") or {}).get("utc")
+    return bool(a and b) and a[:10] <= str(last) and b[:10] >= str(first)
 
 
 if __name__ == "__main__":
-    s = requests.Session()
-    s.headers["X-API-Key"] = env("OPENAQ_API_KEY")
-    for city, (bbox, start, end) in CITIES.items():
-        folder = RAW / "aq" / city
-        folder.mkdir(parents=True, exist_ok=True)
-        out = folder / f"pm25_{city}_{start.replace('-', '')}_{end.replace('-', '')}.csv"
+    env = dict(l.split("=", 1) for l in Path(".env").read_text().splitlines() if "=" in l and not l.startswith("#"))
+    key = env["OPENAQ_API_KEY"].strip()
+    for region, (where, first, last) in REGIONS.items():
+        out = RAW / "aq" / region / f"openaq_pm25_{region}_{first:%Y%m%d}_{last:%Y%m%d}.csv"
         if out.exists():
-            print(f"exists, skip: {out}")
+            print("have", out)
             continue
-        locs = get(s, "/locations", bbox=",".join(map(str, bbox)), parameters_id=PM25, limit=LIMIT)["results"]
-        sensors = [(loc, sen) for loc in locs for sen in loc["sensors"] if sen["parameter"]["name"] == "pm25"]
-        print(f"OpenAQ {city}: {len(locs)} locations, {len(sensors)} PM2.5 sensors, {start}..{end} -> {out}")
+        locs = [l for l in get(key, "locations", parameters_id=PM25, limit=1000, **where) if active(l, first, last)]
+        print(f"{region}: {len(locs)} stations active in {first}..{last}", flush=True)
         rows = []
-        for loc, sen in sensors:
-            res = hours(s, sen["id"], start, end)
-            print(f"  {loc['name']} (sensor {sen['id']}): {len(res)} hours")
-            rows += [{
-                "location_id": loc["id"], "location": loc["name"],
-                "provider": (loc.get("provider") or {}).get("name"),
-                "lat": loc["coordinates"]["latitude"], "lon": loc["coordinates"]["longitude"],
-                "sensor_id": sen["id"],
-                "datetime_utc": h["period"]["datetimeFrom"]["utc"],
-                "datetime_local": h["period"]["datetimeFrom"]["local"],
-                "pm25_ugm3": h["value"],
-                "coverage_pct": (h.get("coverage") or {}).get("percentCoverage"),
-            } for h in res]
-        if not rows:
-            print(f"  WARNING: no PM2.5 hours for {city}; nothing written")
-            continue
-        pd.DataFrame(rows).to_csv(out, index=False)
-        write_source(folder, f"{API}/locations?bbox=...&parameters_id={PM25} + {API}/sensors/<id>/hours",
-                     "OpenAQ v3 hourly PM2.5 (µg/m³), mostly CPCB CAAQMS stations",
-                     f"{city} bbox {bbox}, {start}..{end} (UTC hour starts)")
+        for loc in locs:
+            for sensor in (s for s in loc["sensors"] if s["parameter"]["id"] == PM25):
+                page = 1
+                while True:
+                    hours = get(key, f"sensors/{sensor['id']}/hours", limit=1000, page=page,
+                                datetime_from=f"{first}T00:00:00Z", datetime_to=f"{last}T23:59:59Z")
+                    rows += [[loc["id"], loc["name"], (loc.get("provider") or {}).get("name"), sensor["id"],
+                              loc["coordinates"]["latitude"], loc["coordinates"]["longitude"],
+                              h["period"]["datetimeFrom"]["utc"], h["value"]] for h in hours]
+                    if len(hours) < 1000:
+                        break
+                    page += 1
+            print(f"  {loc['name'][:45]:45} total rows so far {len(rows)}", flush=True)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_name(out.name + ".part")
+        with open(tmp, "w", newline="") as f:
+            csv.writer(f).writerows([COLS] + rows)
+        tmp.rename(out)
+        print(f"{out.name}: {len(rows)} hourly values", flush=True)
+    source_txt(RAW / "aq", f"""
+Source: OpenAQ API v3 (https://api.openaq.org/v3), sensors/<id>/hours, parameter pm25 (ug/m3); data provider mostly CPCB
+Regions: {', '.join(f'{r} = {w} for {a}..{b}' for r, (w, a, b) in REGIONS.items())}
+Only stations that reported inside the window. Times are UTC (IST = UTC + 5:30). Licence: per provider, see OpenAQ.""")
+    print("ALL DONE")
