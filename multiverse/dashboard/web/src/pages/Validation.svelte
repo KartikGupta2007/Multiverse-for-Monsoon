@@ -34,7 +34,7 @@
       name: 'Heat', where: 'Bengaluru, NASA MODIS land-surface temperature, March to May 2023 and 2024',
       result: 'Vegetation cools: −9.3 °C per unit of NDVI (the literature value is about −10); water is 3–4 °C cooler than built ground.',
       how: 'A fit of land-surface temperature on vegetation, sealed ground and water, then a spatial hold-out (fit one half of the city, score the other): R² 0.05 and 0.28, which is weak.',
-      caveat: 'This dashboard’s heat engine does not use the fit: its satellite data lie outside the kit’s 2005–2021 window, so it uses the literature coefficients instead (decision D22).',
+      caveat: 'The heat engine uses these fitted coefficients (decision D24 allows data outside the kit window in the city engines, labelled). The sealed-ground term is set to 0 because no daytime fit supported it, and albedo keeps a literature value (there is no measured albedo layer).',
     },
   ]
 </script>
