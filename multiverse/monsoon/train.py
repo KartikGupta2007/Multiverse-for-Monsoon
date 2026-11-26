@@ -20,7 +20,28 @@ LEADS = (1, 4, 8)
 
 
 def device() -> str:
+    if torch.cuda.is_available():
+        return "cuda"
     return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def loss_fn(pred, y, w, norm: Norm, cfg: dict):
+    """Lat-weighted MSE in model space, with optional extra weight on rain, on heavy-rain cells, and a spatial-std
+    matching term against blur. cfg: tp_weight, heavy_weight, heavy_mm, var_weight (0 = off)."""
+    se = (pred - y) ** 2 * w
+    cw = torch.ones(pred.shape[-3], device=pred.device)
+    cw[1] = cfg["tp_weight"]
+    se = se * cw[:, None, None]
+    if cfg["heavy_weight"] > 0:
+        z_heavy = (math.log1p(cfg["heavy_mm"]) - float(norm.mean[1])) / float(norm.std[1])
+        heavy = (y[..., 1, :, :] > z_heavy).float()
+        se = torch.cat([se[..., :1, :, :], se[..., 1:2, :, :] * (1 + cfg["heavy_weight"] * heavy[..., None, :, :]),
+                        se[..., 2:, :, :]], dim=-3)
+    loss = se.mean()
+    if cfg["var_weight"] > 0:
+        ps, ts = pred.std(dim=(-2, -1)), y.std(dim=(-2, -1))
+        loss = loss + cfg["var_weight"] * ((ps - ts) ** 2).mean()
+    return loss
 
 
 def lat_w(h: int) -> torch.Tensor:
@@ -57,7 +78,7 @@ def val_scores(net, st, xv, yv_phys, dv, norm, dev, bs=256) -> dict:
     return out
 
 
-def run_stage(net, opt, st, xt, yt, dt, k, epochs, lr, dev, bs, val, log):
+def run_stage(net, opt, st, xt, yt, dt, k, epochs, lr, dev, bs, val, log, lcfg):
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=epochs * math.ceil(len(xt) / bs))
     w = lat_w(xt.shape[-2]).to(dev)
     v0 = val_scores(net, st, *val, dev)  # a stage keeps the incoming weights unless it beats them on validation
@@ -71,7 +92,7 @@ def run_stage(net, opt, st, xt, yt, dt, k, epochs, lr, dev, bs, val, log):
             idx = perm[i:i + bs]
             x, y, d = xt[idx].to(dev), yt[idx, :k].to(dev), dt[idx].to(dev)
             pred = net.rollout(x, st, d, k)
-            loss = (((pred - y) ** 2) * w).mean()
+            loss = loss_fn(pred, y, w, val[3], lcfg)
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -97,7 +118,13 @@ def main():
     ap.add_argument("--lr", default="2e-3,5e-4,3e-4")
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--tp-weight", type=float, default=1.0, help="loss weight of the rain channel")
+    ap.add_argument("--heavy-weight", type=float, default=0.0, help="extra rain loss weight where truth > --heavy-mm")
+    ap.add_argument("--heavy-mm", type=float, default=10.0)
+    ap.add_argument("--var-weight", type=float, default=0.0, help="spatial-std matching (anti-blur) loss weight")
+    ap.add_argument("--name", default="monsoon-cnn")
     a = ap.parse_args()
+    lcfg = {"tp_weight": a.tp_weight, "heavy_weight": a.heavy_weight, "heavy_mm": a.heavy_mm, "var_weight": a.var_weight}
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     dev = device()
@@ -123,12 +150,12 @@ def main():
     for k, ep, lr in zip(ks, epochs, lrs):
         xt, yt, dt, _ = prepare(norm, "train", ds, k)
         opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
-        score = run_stage(net, opt, st, xt, yt, dt, k, ep, lr, dev, a.bs, val, log)
+        score = run_stage(net, opt, st, xt, yt, dt, k, ep, lr, dev, a.bs, val, log, lcfg)
         log(f"stage K={k} done; best val mean ss_persist {score:.3f}")
     torch.save({k: v.cpu() for k, v in net.state_dict().items()}, out / "model.pt")
     cfg = {"width": a.width, "depth": a.depth, "n_in": 3, "mean": norm.mean.tolist(), "std": norm.std.tolist(),
            "trained_on": "train split (see monsoon/data.py SPLITS)", "stages": {"rollouts": ks, "epochs": epochs, "lr": lrs},
-           "seed": a.seed}
+           "seed": a.seed, "loss": lcfg, "name": a.name}
     (out / "model.json").write_text(json.dumps(cfg, indent=1))
     log(f"saved {out / 'model.pt'}")
 

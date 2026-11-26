@@ -4,6 +4,7 @@ Runtime code: offline, CPU, only torch + numpy. Reads weights/model.pt, weights/
 If no trained weights are present it falls back to persistence (MODEL_NAME says so).
 """
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -15,12 +16,13 @@ MODEL_NAME = "persistence-fallback"
 _M: dict = {}
 
 
-def load(weights_dir: str | Path = "weights") -> None:
-    """Load the model once. Idempotent. Deterministic CPU inference with 4 threads."""
+def load(weights_dir: str | Path | None = None) -> None:
+    """Load the model once. Idempotent. Deterministic CPU inference with 4 threads.
+    MONSOON_WEIGHTS (env) overrides the folder, for scoring experiment runs; the default is weights/."""
     global MODEL_NAME
     if _M:
         return
-    wd = Path(weights_dir)
+    wd = Path(weights_dir or os.environ.get("MONSOON_WEIGHTS", "weights"))
     if not wd.is_absolute():
         wd = Path(__file__).resolve().parent.parent / wd
     if not (wd / "model.pt").exists():
