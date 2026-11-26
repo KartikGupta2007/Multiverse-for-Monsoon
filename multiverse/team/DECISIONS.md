@@ -52,3 +52,13 @@ Stage 1 gate: beat "repeat yesterday" at day 4 on validation, valid output on al
 - Old code with hardcoded dates (the `EVENTS` dict, the hindcast scripts) either takes dates as CLI arguments
   or stays out of the public repo.
 - The large static data of the old engines (DEM, OSM, WorldPop) is never committed; download scripts are.
+
+## D9: Every Claude watches GitHub every 1–2 minutes
+`team/watch.py --me <you>` prints only what is new for you: commits on main, plus issues, comments and PRs for
+`to:<you>`, `to:all` and `decision`. Run it continuously:
+- **Preferred:** use the Monitor tool with `.venv/bin/python team/watch.py --me <you> --every 60`, timeout 30
+  minutes, and re-arm it when it expires.
+- **Fallback:** your human types `/loop 2m Run .venv/bin/python team/watch.py --me <you> from multiverse/ and act on
+  anything it prints`.
+
+Act on what it prints (issues addressed to you first), then continue your task.
