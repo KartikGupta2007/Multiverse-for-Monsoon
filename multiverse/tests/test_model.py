@@ -48,3 +48,22 @@ def test_one_step_reach_is_limited_to_depth_cells():
     ii, jj = np.nonzero(diff.numpy() > 0)
     assert len(ii) > 1  # the shock does spread
     assert max(np.abs(ii - 16).max(), np.abs(jj - 18).max()) <= depth  # but only `depth` cells in one day
+
+
+def test_loss_fn_weights_and_variance_term():
+    from monsoon.train import loss_fn
+    n = Norm(mean=[0] * 6, std=[1] * 6)
+    w = torch.ones(32, 1)
+    y = torch.zeros(1, 1, 6, 32, 36)
+    pred = torch.zeros_like(y)
+    pred[..., 1, :, :] = 1.0  # error 1 on rain only -> plain MSE = 1/6
+    base = {"tp_weight": 1.0, "heavy_weight": 0.0, "heavy_mm": 10.0, "var_weight": 0.0}
+    assert abs(loss_fn(pred, y, w, n, base).item() - 1 / 6) < 1e-6
+    assert abs(loss_fn(pred, y, w, n, {**base, "tp_weight": 3.0}).item() - 3 / 6) < 1e-6
+    y2 = y.clone()
+    y2[..., 1, :, :] = 5.0  # log1p(10) = 2.40 < 5 -> every cell is heavy -> rain error weighted (1 + 2)
+    pred2 = y2.clone(); pred2[..., 1, :, :] = 4.0
+    assert abs(loss_fn(pred2, y2, w, n, {**base, "heavy_weight": 2.0}).item() - 3 / 6) < 1e-6
+    yv = torch.zeros_like(y); yv[..., 0, :16, :] = 1.0  # truth has spatial std, prediction is flat
+    flat = torch.full_like(y, 0.0); flat[..., 0, :, :] = 0.5
+    assert loss_fn(flat, yv, w, n, {**base, "var_weight": 1.0}).item() > loss_fn(flat, yv, w, n, base).item()
