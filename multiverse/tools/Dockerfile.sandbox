@@ -1,0 +1,13 @@
+# Copy of the grader's box: Python 3.11, CPU only, and ONLY the libraries the PS allows (team/PS.md §3).
+# The repo is not copied in: tools/sandbox_test.sh mounts it read-only at /repo.
+FROM python:3.11-slim
+
+# lightgbm needs the OpenMP runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+    && pip install --no-cache-dir numpy scipy pandas xarray scikit-learn lightgbm onnxruntime fastapi flask uvicorn
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /repo
