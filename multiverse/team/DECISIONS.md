@@ -116,3 +116,9 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Every fix is a new commit on top.
 - PRs are merged with "Create a merge commit" (no squash or rebase merges).
 - Your own local, never-pushed work may be cherry-picked onto a new branch, as #65 describes.
+
+## D17: The model is frozen
+- `monsoon-cnn-ens3` at commit 8b50cd6 is final.
+- The test years (2020–21) were scored once: `team/FINAL_TEST.md`, local estimate 65.1/70, gate PASS.
+- No member, factor or code change to `monsoon/` or `weights/` from now on, except a bug fix that does not change
+  the numbers. A bug fix needs an issue labelled `to:max` first.
