@@ -1,16 +1,41 @@
-"""The one entry point everyone calls: load() once, then simulate(). Physical units in and out.
+"""The one entry point everyone calls: load() once, then simulate(). Physical units in and out (team/CONTRACT.md §3).
 
-Stub: persistence (repeat the last input day). The signature is final (team/CONTRACT.md §3); the model replaces the body.
+Runtime code: offline, CPU, only torch + numpy. Reads weights/model.pt, weights/model.json, weights/static.npz.
+If no trained weights are present it falls back to persistence (MODEL_NAME says so).
 """
+import json
 from pathlib import Path
 
 import numpy as np
+import torch
 
-MODEL_NAME = "persistence-stub"
+from monsoon.model import Net, Norm, static_planes
+
+MODEL_NAME = "persistence-fallback"
+_M: dict = {}
 
 
 def load(weights_dir: str | Path = "weights") -> None:
-    """Load the model once. Idempotent."""
+    """Load the model once. Idempotent. Deterministic CPU inference with 4 threads."""
+    global MODEL_NAME
+    if _M:
+        return
+    wd = Path(weights_dir)
+    if not wd.is_absolute():
+        wd = Path(__file__).resolve().parent.parent / wd
+    if not (wd / "model.pt").exists():
+        _M["net"] = None
+        return
+    torch.set_num_threads(4)
+    torch.manual_seed(0)
+    cfg = json.loads((wd / "model.json").read_text())
+    net = Net(n_in=cfg["n_in"], width=cfg["width"], depth=cfg["depth"])
+    net.load_state_dict(torch.load(wd / "model.pt", map_location="cpu", weights_only=True))
+    net.eval()
+    st = np.load(wd / "static.npz")
+    _M.update(net=net, norm=Norm(cfg["mean"], cfg["std"]),
+              static=torch.tensor(static_planes(st["lsm"], st["orog"])))
+    MODEL_NAME = cfg.get("name", "monsoon-cnn")
 
 
 def simulate(init_states, doy_sincos, steps: int, perturbation=None) -> np.ndarray:
@@ -18,11 +43,18 @@ def simulate(init_states, doy_sincos, steps: int, perturbation=None) -> np.ndarr
 
     Returns float32 [steps, 6, 32, 36]. Deterministic; None and all-zeros perturbation give identical output.
     """
-    x = np.asarray(init_states, dtype=np.float32)
-    last = x[-1].copy()
+    load()
+    x = np.array(init_states, dtype=np.float32, copy=True)
     if perturbation is not None:
         p = np.asarray(perturbation, dtype=np.float32)
         if np.any(p):  # skip exact zeros so a zero shock is bit-identical (no -0.0 + 0.0 sign flips)
-            last = last + p
-    last[1] = np.maximum(last[1], 0.0)  # rain never negative
-    return np.repeat(last[None], int(steps), axis=0)
+            x[-1] = x[-1] + p
+    x[:, 1] = np.maximum(x[:, 1], 0.0)  # rain never negative, also after a shock
+    if _M["net"] is None:
+        return np.repeat(x[-1:], int(steps), axis=0)
+    norm = _M["norm"]
+    with torch.inference_mode():
+        z = torch.tensor(norm.to_model(x))[None]
+        d = torch.tensor(np.asarray(doy_sincos, np.float32))[None]
+        out = norm.to_phys_t(_M["net"].rollout(z, _M["static"], d, int(steps)))[0]
+    return out.numpy().astype(np.float32)
