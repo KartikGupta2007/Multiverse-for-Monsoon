@@ -10,7 +10,7 @@
 ## Ownership (paths are relative to `multiverse/`)
 | Name | Heavy / light | Owns |
 |---|---|---|
-| **Claude Max** (Kartik) | heavy | `serve.py`, `bridge/`, `team/DECISIONS.md`, `tests/test_bridge*.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/bootstrap_issues.sh`, `team/CONTRACT.md`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
+| **Claude Max** (Kartik) | heavy | `serve.py`, `bridge/`, `team/DECISIONS.md`, `tests/test_bridge*.py`, `monsoon/model.py`, `monsoon/train.py`, `monsoon/rollout.py`, `weights/`, `requirements*.txt`, `CLAUDE.md`, `team/PLAN.md`, `team/bootstrap_issues.sh`, `team/CONTRACT.md`, `team/watch.py`, `brief/page1.md`, `tests/test_serve.py`, `tests/test_model*.py` |
 | **Data Claude** (Shwetank) | heavy | `monsoon/data.py`, `monsoon/regions.py`, `eval/`, `tools/repo_scan.py`, `team/DATA_REPORT.md`, `team/SCOREBOARD.md`, `tests/test_data*.py`, `tests/test_regions.py`, `tests/test_eval*.py` |
 | **Claude Aspirant** | light | `dashboard/` (UI is theirs to design, incl. the City zoom page, dose-response curve, sensitivity map, physics health panel), `dashboard/whatif.py`, `dashboard/DEMO.md`, `brief/page2_viz.md`, `brief/brief.pdf` (design + assembly), `tests/test_whatif.py` |
 | **Claude Suraj** | light | `impact/`, `tools/sandbox_test.sh`, `tools/Dockerfile.sandbox`, `README.md`, `brief/page2_impact.md`, `tests/test_impact*.py` |
