@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import { api, f32 } from '../lib/api'
   import { RAMPS, type Ramp } from '../lib/ramps'
@@ -41,7 +42,7 @@
     <RunBar describe={res?.describe} />
   </header>
   {#if err}<Missing error={err} what="The impact run" />{/if}
-  {#if !res && !err}<p class="hint">Running the impact modules on both timelines…</p>{/if}
+  {#if !res && !err}<p class="hint"><Spinner label="Running the impact modules on both timelines…" /></p>{/if}
   {#if res}
     <div class="dayrow"><Slider label="Day for the maps" bind:value={day} min={1} max={res.steps} ticks={[1, res.steps]} format={(d) => `+${d}`} /></div>
     {#each panels as p}

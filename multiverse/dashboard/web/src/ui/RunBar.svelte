@@ -3,13 +3,14 @@
   import { run } from '../lib/run.svelte'
   // The run every twin page shares: where it comes from, and where to change it.
   let { describe = '' }: { describe?: string } = $props()
+  const SHOCKS: Record<string, string> = { warm_bay: 'Warm Bay of Bengal', weak_arabian_wind: 'Weaker Arabian Sea wind', zero: 'Zero shock', custom: 'Custom shock' }
 </script>
 
 <div class="runbar">
   <span class="k">Run</span>
   <span>{run.date ? longDate(run.date) : 'no start day yet'}, {run.steps} days</span>
   <span class="k">Shock</span>
-  <span>{describe || (run.text ? `“${run.text}”` : run.shock?.name?.replace(/_/g, ' ') ?? 'none')}</span>
+  <span>{describe || (run.text ? `“${run.text}”` : (run.shock?.name ? SHOCKS[run.shock.name] ?? run.shock.name.replace(/_/g, ' ') : 'none'))}</span>
   <a href="#/twin">Change on the Twin page</a>
 </div>
 

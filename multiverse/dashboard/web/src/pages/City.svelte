@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import type { Map as MLMap } from 'maplibre-gl'
   import { api, f32, fmt } from '../lib/api'
@@ -98,7 +99,7 @@
         <Slider label="Forecast day" bind:value={day} min={1} max={rain.steps} ticks={[1, rain.steps]} format={(d) => `+${d}`} />
         <Slider label="Storm factor" bind:value={factor} min={1} max={8} step={0.5} format={(v) => `× ${v}`}
           hint="A rough downscaling knob, not a fitted model: a city storm is heavier than the 1° cell's average rain." />
-        <button class="btn" onclick={loadCity} disabled={busy}>{busy ? 'Running the flood engine… (a minute the first time)' : city ? 'Run again' : 'Run the Bengaluru engines'}</button>
+        <button class="btn" onclick={loadCity} disabled={busy}>{#if busy}<Spinner label="Running the flood engine… (a minute the first time)" />{:else}{city ? 'Run again' : 'Run the Bengaluru engines'}{/if}</button>
         {#if cityErr}<Missing error={cityErr} what="The city engines" />{/if}
       </div>
       {#if city}
@@ -147,7 +148,7 @@
       <div class="txt">
         <h2>Chance maps and people affected</h2>
         <p>Ten live runs per timeline, each from a slightly nudged start state. The map is the share of runs with more than 10 mm of rain; the chart counts people living in cells with heavy rain (WorldPop).</p>
-        <button class="btn line" onclick={loadChance} disabled={cbusy}>{cbusy ? 'Running 20 members…' : 'Run the chance maps'}</button>
+        <button class="btn line" onclick={loadChance} disabled={cbusy}>{#if cbusy}<Spinner label="Running 20 members…" />{:else}Run the chance maps{/if}</button>
         {#if chanceErr}<Missing error={chanceErr} what="The chance maps" />{/if}
       </div>
       {#if chance}

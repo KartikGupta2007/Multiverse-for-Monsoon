@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import type { Map as MLMap } from 'maplibre-gl'
   import Chart from '../ui/Chart.svelte'
@@ -47,8 +48,8 @@
           <dt>Flood hotspots</dt><dd>{fmt(res.n_hotspots)}</dd>
           <dt>Deepest water</dt><dd>{fmt(res.max_depth, 2)} m</dd>
         </dl>
-      {:else if !err}<p class="hint">Finding the week and running the flood engine…</p>{/if}
-      {#if busy && res}<p class="hint">Running the flood engine…</p>{/if}
+      {:else if !err}<p class="hint"><Spinner label="Finding the week and running the flood engine…" /></p>{/if}
+      {#if busy && res}<p class="hint"><Spinner label="Running the flood engine…" /></p>{/if}
       {#if err}<Missing error={err} what="The replay" />{/if}
     </div>
     <div class="fig">

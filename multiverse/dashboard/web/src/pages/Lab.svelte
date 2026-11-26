@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import * as maplibregl from 'maplibre-gl'
   import { onDestroy } from 'svelte'
   import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode, TerraDrawLineStringMode, TerraDrawRenderMode } from 'terra-draw'
@@ -182,7 +183,7 @@
       <Slider label="Cool roofs, albedo added" bind:value={roof} min={0} max={0.6} step={0.05} ticks={[0, 0.3, 0.6]} />
     </div>
 
-    <button class="btn" onclick={run} disabled={busy}>{busy ? 'Running both cities…' : 'Run the storm'}</button>
+    <button class="btn" onclick={run} disabled={busy}>{#if busy}<Spinner label="Running both cities…" />{:else}Run the storm{/if}</button>
     {#if busy}<p class="hint" role="status">Two sets of 10 flood runs plus surface heat and greenness. The first run takes about a minute.</p>{/if}
     {#if err}<Missing error={err} what="The scenario" />{/if}
 

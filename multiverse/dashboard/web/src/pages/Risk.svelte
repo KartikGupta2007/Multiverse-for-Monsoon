@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import * as maplibregl from 'maplibre-gl'
   import CityMap from '../ui/CityMap.svelte'
   import Slider from '../ui/Slider.svelte'
@@ -59,7 +60,7 @@
       <Slider label="Storm duration" bind:value={hours} min={1} max={72} unit="h" ticks={[1, 24, 48, 72]} onchange={run} />
       <TwinRain onuse={(mm) => { rain = mm; run() }} />
     </div>
-    {#if busy && !loaded}<p class="hint" role="status">Running 30 storms on the city. The first run takes about a minute.</p>{/if}
+    {#if busy && !loaded}<p class="hint"><Spinner label="Running 30 storms on the city. The first run takes about a minute." /></p>{/if}
     {#if err}<Missing error={err} what="The asset ranking" />{/if}
     {#if loaded}
       <dl class="facts">

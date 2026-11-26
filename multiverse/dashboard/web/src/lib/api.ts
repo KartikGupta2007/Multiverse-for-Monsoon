@@ -1,7 +1,17 @@
+import { busy } from './busy.svelte'
 // Missing data is an expected state: the API answers 424 with the file and the command that produces it.
 export class Missing extends Error {}
 
 export async function api<T = any>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  busy.n++
+  try {
+    return await call<T>(path, body, signal)
+  } finally {
+    busy.n--
+  }
+}
+
+async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let r: Response
   try {
     r = await fetch('/api/' + path, {

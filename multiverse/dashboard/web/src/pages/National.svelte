@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
   import { IndiaScene } from '../lib/IndiaScene'
@@ -115,7 +116,7 @@
     <canvas bind:this={canvas} class="globe" onpointermove={move} onpointerleave={() => (hover = null)} onpointerdown={(e) => (down = { x: e.clientX, y: e.clientY })} onpointerup={click} aria-label="3D map of India, observed {c.name}"></canvas>
     {#if hover}<div class="tip" style="left:{hover.x}px;top:{hover.y}px">{hover.text}</div>{/if}
     <div class="over badge">Observed · {obs ? longDate(obs.date) : ''}</div>
-    <div class="over leg"><Legend ramp={c.ramp} title={`Observed ${c.name.toLowerCase()}`} />{#if busy}<p class="hint">Loading the day…</p>{/if}</div>
+    <div class="over leg"><Legend ramp={c.ramp} title={`Observed ${c.name.toLowerCase()}`} />{#if busy}<p class="hint"><Spinner label="Loading the day…" /></p>{/if}</div>
   </div>
 </div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import * as maplibregl from 'maplibre-gl'
   import { onDestroy } from 'svelte'
   import CityMap from '../ui/CityMap.svelte'
@@ -137,7 +138,7 @@
       {/if}
       <div class="seg"><button aria-pressed={hours === 24} onclick={() => (hours = 24)}>24 hours</button><button aria-pressed={hours === 48} onclick={() => (hours = 48)}>48 hours</button></div>
     </div>
-    <button class="btn" onclick={run} disabled={busy}>{busy ? 'Moving the smoke…' : 'Run the smoke'}</button>
+    <button class="btn" onclick={run} disabled={busy}>{#if busy}<Spinner label="Moving the smoke…" />{:else}Run the smoke{/if}</button>
     {#if err}<Missing error={err} what="The smoke run" />{/if}
 
     {#if res && first}
