@@ -1,6 +1,7 @@
 <script lang="ts">
-  interface Props { label: string; value: number; min: number; max: number; step?: number; unit?: string; ticks?: number[]; format?: (v: number) => string; hint?: string; onchange?: (v: number) => void }
-  let { label, value = $bindable(), min, max, step = 1, unit = '', ticks, format, hint, onchange }: Props = $props()
+  interface Props { label: string; value: number; min: number; max: number; step?: number; unit?: string; ticks?: number[]; format?: (v: number) => string; tickFormat?: (v: number) => string; hint?: string; onchange?: (v: number) => void }
+  // tickFormat: for sliders whose value is an index (e.g. a frame number), so the axis shows what the label shows
+  let { label, value = $bindable(), min, max, step = 1, unit = '', ticks, format, tickFormat, hint, onchange }: Props = $props()
   const id = $props.id()
   const at = (v: number) => ((v - min) / (max - min)) * 100
   const zero = $derived(min < 0 ? at(0) : 0)
@@ -12,7 +13,7 @@
   <div class="top"><label for={id}>{label}</label><output for={id}>{show}</output></div>
   <input {id} type="range" {min} {max} {step} bind:value aria-valuetext={show} onchange={() => onchange?.(value)}
     style="--a:{Math.min(zero, at(value))}%;--b:{Math.max(zero, at(value))}%" />
-  <div class="ticks" aria-hidden="true">{#each marks as m}<span style="left:{at(m)}%">{m.toLocaleString('en-IN')}</span>{/each}</div>
+  <div class="ticks" aria-hidden="true">{#each marks as m}<span style="left:{at(m)}%">{tickFormat ? tickFormat(m) : m.toLocaleString('en-IN')}</span>{/each}</div>
   {#if hint}<p class="hint">{hint}</p>{/if}
 </div>
 

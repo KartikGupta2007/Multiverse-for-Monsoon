@@ -160,7 +160,7 @@
       <div class="over timeline">
         <button class="btn small alt" onclick={() => (playing ? stop() : play())}>{playing ? 'Pause' : 'Play'}</button>
         <div class="tl">
-          <Slider label="Hours after the fires start" bind:value={frame} min={0} max={res.hours.length - 1} format={(i) => `+${res.hours[i]} h`} ticks={[0, res.hours.length - 1]} onchange={() => stop()} />
+          <Slider label="Hours after the fires start" bind:value={frame} min={0} max={res.hours.length - 1} format={(i) => `+${res.hours[i]} h`} tickFormat={(i) => `+${res.hours[i]} h`} ticks={[0, res.hours.length - 1]} onchange={() => stop()} />
         </div>
         <ul class="bands">{#each PM_BANDS as [hi, name, c]}<li><i style="background:{c}"></i>{name}<span>to {hi}</span></li>{/each}</ul>
       </div>
