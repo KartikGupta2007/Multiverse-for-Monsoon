@@ -31,10 +31,11 @@ Without `gh`, download `india_climate_train.nc`, `stats.json` and `SHA256SUMS.tx
 https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/tag/v1.0.0 into `data/`.
 
 Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. Every statistic, threshold and
-normalisation comes from the training years only; nothing from 2022 onward is used.
+normalisation comes from the training years only. The validation years only pick checkpoints and ensemble members and
+fit the rain factors. Nothing from 2022 onward is used.
 
 ## Train
-The shipped model averages two members. To rebuild them:
+The shipped model (`monsoon-cnn-ens3`) averages three members. To rebuild them:
 ```bash
 # member 1: the base model plus a per-lead rain factor
 .venv/bin/python -m monsoon.train --out weights/members/v0cal --name monsoon-cnn-v0
@@ -45,7 +46,12 @@ MONSOON_WEIGHTS=weights/members/v0cal .venv/bin/python -m eval.rain_calibration 
 # member 2: extra weight on heavy rain, plus anti-blur
 .venv/bin/python -m monsoon.train --out weights/members/G --name G_heavy2_var01 --heavy-weight 2 --var-weight 0.1
 
-# score the ensemble (weights/ensemble.json lists both folders) on the validation years
+# member 3: wider network, extra weight on heavy rain, anti-blur, plus its own per-lead rain factor
+.venv/bin/python -m monsoon.train --out weights/members/H --name H_w128 --width 128 --heavy-weight 2 --var-weight 0.1
+MONSOON_WEIGHTS=weights/members/H .venv/bin/python -m eval.rain_calibration --target monsoon.rollout:simulate
+#   then copy the reported per-lead factor list into weights/members/H/model.json as "tp_factor"
+
+# score the ensemble (weights/ensemble.json lists the three folders) on the validation years
 .venv/bin/python -m eval.run --target monsoon.rollout:simulate --split val
 ```
 Each run writes `model.pt` (weights) and `model.json` (architecture and normalisation, training years only) into its
