@@ -100,7 +100,7 @@ def engines(monkeypatch):
         return L, [f"done {e['type']}" for e in edits]
 
     calls = []
-    install("land", apply_edits=apply_edits, resolve_place=lambda name, layers=None: (None, None))
+    install("land", apply_edits=apply_edits, resolve_place=lambda name, layers=None, kind=None: (None, None))
     install("flood", HOTSPOT_DEPTH_M=0.3, prepare=lambda layers: "hydro",
             run=lambda layers, hydro, rain_mm, duration_h: layers.imperv * rain_mm / 100)
     install("smoke", PRESETS={"rice_straw": {"fuel_t_ha": 6.0, "combustion": 0.8, "ef_g_kg": 10.0}},
@@ -237,3 +237,38 @@ def test_parse_text_complex_goes_to_opus(monkeypatch):
     scenario.parse_text("Bellandur jheel bhar do, naale 30% patle karo aur 3 din baarish, phir garmi 2 degree")
     kw = [c[1] for c in calls if c[0] == "call"]
     assert [k["model"] for k in kw] == [scenario.MODEL_COMPLEX] and kw[0]["fallbacks"] == "default"
+
+
+@pytest.mark.parametrize("text, expect", [
+    ("Bellandur jheel bhar do aur 3 din 150 mm baarish",
+     [{"type": "remove_lake", "name": "Bellandur", "replace_with": "built"},
+      {"target": "forcing", "var": "rain", "op": "set", "value": 150.0, "when": {"days": 3.0}}]),
+    ("temperature 2 degree badhao", [{"target": "forcing", "var": "tmax", "op": "add", "value": 2.0}]),
+    ("monsoon 2 hafte late", [{"target": "forcing", "var": "monsoon_onset", "op": "shift_days", "value": 14.0}]),
+    ("20% extra concrete", [{"type": "add_impervious", "pct": 20.0}]),
+    ("parali 50% kam karo", [{"type": "scale_fires", "factor": 0.5}]),
+    ("130 mm rain in 4 hours", [{"target": "forcing", "var": "rain", "op": "set", "value": 130.0, "when": {"hours": 4.0}}]),
+])
+def test_parse_rules(text, expect):
+    assert scenario.parse_rules(text) == expect
+
+
+def test_parse_rules_drains_unsupported_and_places():
+    e = scenario.parse_rules("saare naale 30% patle karo")
+    assert e[0]["type"] == "narrow_drain" and e[0]["pct"] == 30.0 and e[0]["geom"]["type"] == "Polygon"
+    assert scenario.parse_rules("agar bhukamp aaye to?") == [{"target": "unsupported", "what": "earthquake"}]
+    assert scenario.parse_rules("Bellandur lake pe factory bana do") == [
+        {"type": "build", "kind": "factory", "where": {"type": "lake", "name": "Bellandur"}}]
+    assert scenario.parse_rules("Koramangala mein ped lagao")[0]["where"]["name"] == "Koramangala"
+
+
+def test_parse_text_falls_back_to_rules_without_api(monkeypatch):
+    import anthropic
+
+    def broken(**kw):
+        raise anthropic.APIConnectionError(request=None)
+
+    monkeypatch.setattr(scenario, "_parse_llm", lambda text: broken())
+    edits = scenario.parse_text("temperature 2 degree badhao")
+    assert edits == [{"target": "forcing", "var": "tmax", "op": "add", "value": 2.0}]
+    assert scenario.parse_text.last_model.startswith("rules")
