@@ -94,6 +94,9 @@ def render(url, prime, multi, init, init_m, doy, steps, shock_text, lat, lon, ls
     st.plotly_chart(line_chart(list(range(-2, steps + 1)), {"Prime": rp, "Multiverse": rm}, "mm/day, Bengaluru cell"),
                     width="stretch")
     if has_city and st.toggle("Run the Bengaluru flood, heat and smoke engines", key="city_on"):
+        st.caption("The city layers (30 m terrain, drains, lakes, land cover) come from our earlier India Climate Twin, "
+                   "built in this same hackathon. The storm factor below is a rough downscaling knob, not a fitted "
+                   "model: it turns the twin's 1-degree cell rain into a city storm.")
         factor = st.slider("Storm factor: city storm rain / 1-degree cell rain (rough)", 1.0, 8.0, 1.0, 0.5,
                            help="A 1-degree cell averages rain over about 100 km; a city storm is heavier. 1 = no "
                                 "scaling. Calibrated later against the Sept 2022 hindcast.")

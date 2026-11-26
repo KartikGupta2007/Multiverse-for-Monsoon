@@ -38,7 +38,10 @@ From `multiverse/`, two terminals:
 - **"Longer runs?"** Days to simulate goes to 30. Rain never goes negative: the metric on the Prime tab shows it.
 - **"What does it mean for a city?"** **City zoom** tab: type *Add 60 mm of rain over Bengaluru*, turn on the city
   engines (about a minute the first time), and the same Multiverse run floods Bengaluru's streets while Prime stays
-  dry. Needs the India Climate Twin packages and city data (Kartik's laptop).
+  dry. Say both of these out loud (they are also on screen): the city layers (terrain, drains, lakes, land cover)
+  come from our earlier India Climate Twin, built in this same hackathon; the storm factor is a rough downscaling
+  knob that turns the twin's 1-degree cell rain into a city storm, not a fitted model. Needs the India Climate Twin
+  packages and city data (Kartik's laptop).
 - **"What if the text box does not understand?"** It says so and shows example sentences. It never guesses.
 
 ## Backup plan
