@@ -2,6 +2,7 @@
 
 Every map comes from a live call to the server (dashboard/client.py); nothing is pre-rendered.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -9,11 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so `streamlit
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard import client, config
-from dashboard.maps import rollout_figure
-from monsoon import data
+from dashboard.maps import CHANNELS, compare_figure, pick_figure, rollout_figure
+from monsoon import data, regions
 
 st.set_page_config(page_title="Multiverse of Monsoon", layout="wide")
 st.markdown("""<style>
@@ -21,6 +23,13 @@ st.markdown("""<style>
   button, input, [data-baseweb="select"] > div, [data-baseweb="input"] { border-radius: 0 !important; }
   .stMetric { border-left: 3px solid #0f7f8a; padding-left: .75rem; }
 </style>""", unsafe_allow_html=True)
+
+NAMES = [c[0] for c in CHANNELS]
+# Custom shock amplitude slider per channel: (min, max, default) in display units, and display -> physical factor.
+CUSTOM = {"t2m": (-10.0, 10.0, 3.0, 1.0), "tp": (-50.0, 50.0, 20.0, 1.0), "u10": (-10.0, 10.0, -4.0, 1.0),
+          "v10": (-10.0, 10.0, -4.0, 1.0), "msl": (-20.0, 20.0, -6.0, 100.0), "tcwv": (-20.0, 20.0, 10.0, 1.0)}
+PRESETS = {"Warm Bay of Bengal": "warm_bay", "Weaker Arabian Sea wind": "weak_arabian_wind",
+           "Zero shock": "zero", "Custom": "custom"}
 
 
 @st.cache_resource
@@ -38,11 +47,25 @@ def interesting(split: str) -> list[dict]:
 
 
 def init_window(arr, times, last: pd.Timestamp):
-    """3 consecutive days ending at `last` -> (init_states, doy_sincos, index of last) or None if there is a gap."""
+    """3 consecutive days ending at `last` -> (init_states, doy_sincos) or None if there is a gap."""
     i = times.get_indexer([last])[0]
     if i < 2 or times[i] - times[i - 2] != pd.Timedelta(days=2):
         return None
-    return arr[i - 2:i + 1], data.doy_sincos(times[i:i + 1])[0], i
+    return arr[i - 2:i + 1], data.doy_sincos(times[i:i + 1])[0]
+
+
+@st.cache_data(show_spinner="Running the model on the server…", max_entries=64)
+def run(url: str, last_iso: str, steps: int, spec_json: str):
+    """One live call. spec_json 'null' = Timeline Prime (no perturbation); otherwise a ShockSpec."""
+    arr, times, *_ = dataset()
+    init, doy = init_window(arr, times, pd.Timestamp(last_iso))
+    spec = json.loads(spec_json)
+    pert = None if spec is None else regions.shock(spec, init[-1])
+    return client.simulate(url, init, doy, steps, pert, timeout=config.TIMEOUT_S)
+
+
+def fmt_max(v: float) -> str:
+    return "0.0" if v == 0 else f"{v:.3g}"
 
 
 if not config.DATA_PATH.exists():
@@ -50,6 +73,12 @@ if not config.DATA_PATH.exists():
              "or set MONSOON_DATA.")
     st.stop()
 arr, times, lat, lon, lsm = dataset()
+
+# A click on the pick map moves the custom shock centre. Applied before the inputs exist (Streamlit rule).
+_pts = (st.session_state.get("pick") or {}).get("selection", {}).get("points", [])
+if _pts and (_pts[0]["y"], _pts[0]["x"]) != st.session_state.get("pick_seen"):
+    st.session_state.pick_seen = (_pts[0]["y"], _pts[0]["x"])
+    st.session_state.c_lat, st.session_state.c_lon = float(_pts[0]["y"]), float(_pts[0]["x"])
 
 with st.sidebar:
     st.header("Server")
@@ -60,6 +89,8 @@ with st.sidebar:
     except Exception as e:
         st.error(f"Server not reachable: {e}")
         st.stop()
+    if st.button("Run again (new live calls)"):
+        run.clear()
 
     st.header("Start day")
     split = st.radio("Split", ["val", "test", "train"], horizontal=True)
@@ -75,26 +106,110 @@ with st.sidebar:
         st.caption(p["label"])
     steps = st.slider("Days to simulate", 1, 30, 10)
 
+    st.header("Shock")
+    preset = PRESETS[st.selectbox("Shock", list(PRESETS))]
+    if preset == "warm_bay":
+        spec = {"name": "warm_bay", "dK": st.slider("Warming (K)", 0.5, 6.0, 3.0, 0.5)}
+        st.caption("Bay of Bengal box: temperature up, water vapour up 5 % per K.")
+    elif preset == "weak_arabian_wind":
+        spec = {"name": "weak_arabian_wind",
+                "factor": st.slider("Wind kept (share of today's wind)", 0.1, 1.0, 0.6, 0.05)}
+        st.caption("Arabian Sea box: both wind components scaled down.")
+    elif preset == "zero":
+        spec = {"name": "zero"}
+        st.caption("Adds nothing. The Multiverse must equal Timeline Prime exactly.")
+    else:
+        ch = st.selectbox("Channel", NAMES, format_func=lambda n: CHANNELS[NAMES.index(n)][1])
+        st.session_state.setdefault("c_lat", 20.5)
+        st.session_state.setdefault("c_lon", 88.5)
+        c1, c2 = st.columns(2)
+        c_lat = c1.number_input("Centre lat (°N)", float(lat[0]), float(lat[-1]), key="c_lat", step=0.5)
+        c_lon = c2.number_input("Centre lon (°E)", float(lon[0]), float(lon[-1]), key="c_lon", step=0.5)
+        radius = st.slider("Radius (degrees)", 1.0, 8.0, 3.0, 0.5)
+        lo, hi, default, to_phys = CUSTOM[ch]
+        unit = CHANNELS[NAMES.index(ch)][2]
+        amp = st.slider(f"Amplitude ({unit})", lo, hi, default, 0.5)
+        spec = {"name": "custom", "channel": ch, "lat": c_lat, "lon": c_lon, "radius_deg": radius,
+                "amplitude": amp * to_phys}
+        st.caption("Full amplitude inside the radius, fading outside it. Click the map in the Multiverse tab to "
+                   "move the centre.")
+
 win = init_window(arr, times, last)
 if win is None:
     st.warning(f"{last.date()} does not have 3 consecutive observed days before it. Pick another day.")
     st.stop()
-init, doy, i_last = win
-
-st.title("Timeline Prime")
-st.caption(f"Starts from the 3 observed days ending {last.date()}, then rolls forward day by day. Screening model.")
+init, doy = win
+iso = str(last.date())
+labels = [f"{iso} (start)"] + [f"+{n} {(last + pd.Timedelta(days=n)).date()}" for n in range(1, steps + 1)]
 
 try:
-    roll, ms = client.simulate(url, init, doy, steps, timeout=config.TIMEOUT_S)
+    prime, ms_prime = run(url, iso, steps, "null")
+    multi, ms_multi = run(url, iso, steps, json.dumps(spec))
+    zero, ms_zero = run(url, iso, steps, json.dumps({"name": "zero"}))
 except Exception as e:
     st.error(f"Simulation failed: {e}")
     st.stop()
 
-c1, c2, c3 = st.columns(3)
-c1.metric("Inference time (live, from the server)", f"{ms:.1f} ms")
-c2.metric("Days simulated", steps)
-c3.metric("Rain never negative", "yes" if float(roll[:, 1].min()) >= 0 else "NO")
+tab_prime, tab_multi = st.tabs(["Timeline Prime", "Multiverse"])
 
-days = np.concatenate([init[-1:], roll])
-labels = [f"{last.date()} (observed)"] + [f"+{n} {(last + pd.Timedelta(days=n)).date()}" for n in range(1, steps + 1)]
-st.plotly_chart(rollout_figure(days, lat, lon, lsm, labels), use_container_width=True)
+with tab_prime:
+    st.caption(f"Starts from the 3 observed days ending {iso}, then rolls forward day by day. Screening model.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Inference time (live, from the server)", f"{ms_prime:.1f} ms")
+    c2.metric("Days simulated", steps)
+    c3.metric("Rain never negative", "yes" if float(prime[:, 1].min()) >= 0 else "NO")
+    st.plotly_chart(rollout_figure(np.concatenate([init[-1:], prime]), lat, lon, lsm, labels),
+                    width="stretch")
+
+with tab_multi:
+    pert = regions.shock(spec, init[-1])
+    st.caption("The same start day, once as observed (Timeline Prime) and once with the shock added to the last "
+               "observed day (Multiverse). The difference map shows where the change goes, day by day. "
+               "Screening model.")
+    if preset == "custom":
+        left, right = st.columns([2, 3])
+        with left:
+            k = NAMES.index(spec["channel"])
+            st.plotly_chart(pick_figure(init[-1, k], lat, lon, lsm, (spec["lat"], spec["lon"]), spec["radius_deg"]),
+                            width="stretch", key="pick", on_select="rerun", selection_mode="points")
+        with right:
+            st.markdown(f"**Custom shock:** {CHANNELS[k][1].lower()} {spec['amplitude'] / CUSTOM[spec['channel']][3]:+g} "
+                        f"{CHANNELS[k][2]} within {spec['radius_deg']:g}° of {spec['lat']:.1f}°N, "
+                        f"{spec['lon']:.1f}°E. Click any cell on the map to move it.")
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Inference, Prime (live)", f"{ms_prime:.1f} ms")
+    c2.metric("Inference, Multiverse (live)", f"{ms_multi:.1f} ms")
+    c3.metric("Zero shock → max |difference|", fmt_max(float(np.abs(zero - prime).max())),
+              help="A separate live run with an all-zero perturbation, compared with Timeline Prime over every "
+                   "channel, cell and day.")
+
+    headline = {"warm_bay": "t2m", "weak_arabian_wind": "u10", "zero": "t2m"}.get(preset) or spec["channel"]
+    k = st.radio("Channel", range(6), index=NAMES.index(headline),
+                 format_func=lambda i: CHANNELS[i][1], horizontal=True)
+    c4.metric("This shock → max |difference|, last day", f"{np.abs(multi[-1, k] - prime[-1, k]).max() * CHANNELS[k][3]:.2f} "
+              f"{CHANNELS[k][2]}", help=f"{CHANNELS[k][1]}, largest change anywhere on day {steps}.")
+    p_days = np.concatenate([init[-1:], prime])
+    m_days = np.concatenate([init[-1:] + pert, multi])
+    st.plotly_chart(compare_figure(p_days, m_days, k, lat, lon, lsm, labels), width="stretch")
+
+    if pert.any():
+        from eval.metrics import shock_response
+        if preset == "custom":
+            area = np.hypot(lat[:, None] - spec["lat"], lon[None, :] - spec["lon"]) <= spec["radius_deg"]
+        else:
+            area = regions.mask("bay_of_bengal" if preset == "warm_bay" else "arabian_sea")
+        r = shock_response(prime, multi, area)
+        days_x = list(range(1, steps + 1))
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=days_x, y=[100 * v for v in r["share_k0"]], name="Share inside the shocked area (%)",
+                                 mode="lines+markers", line=dict(color="#0f7f8a")))
+        fig.add_trace(go.Scatter(x=days_x, y=r["mean_dist"], name="Mean distance from it (cells)", yaxis="y2",
+                                 mode="lines+markers", line=dict(color="#c73a1d")))
+        fig.update_layout(height=280, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
+                          legend=dict(orientation="h", y=1.15), xaxis=dict(title="Day", dtick=1),
+                          yaxis=dict(title="%", range=[0, 100]),
+                          yaxis2=dict(title="cells", overlaying="y", side="right", rangemode="tozero"))
+        st.markdown("**How the shock spreads.** A causal shock starts inside its area, then spreads outward: the "
+                    "share inside falls and the mean distance grows.")
+        st.plotly_chart(fig, width="stretch")
