@@ -1,0 +1,8 @@
+-r requirements.txt
+# training / eval / tests / dashboard extras (never imported by serve.py or monsoon/rollout.py)
+xarray
+pandas
+scipy
+netCDF4
+pytest
+httpx
