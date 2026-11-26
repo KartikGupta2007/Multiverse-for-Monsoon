@@ -2,6 +2,9 @@
   import { onMount } from 'svelte'
   import * as maplibregl from 'maplibre-gl'
   import 'maplibre-gl/dist/maplibre-gl.css'
+  // MapLibre 6 loads its worker from a separate file; let Vite emit it, or the built site gets a 404 and no map
+  import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+  maplibregl.setWorkerUrl(workerUrl)
 
   let { onready, center = [77.6, 12.97], zoom = 10.6, pitch = 45, bounds }: {
     onready: (m: maplibregl.Map) => void; center?: [number, number]; zoom?: number; pitch?: number; bounds?: [number, number, number, number]

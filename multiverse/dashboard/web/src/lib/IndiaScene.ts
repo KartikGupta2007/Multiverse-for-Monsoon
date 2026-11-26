@@ -53,7 +53,7 @@ const TERRAIN_FRAG = /* glsl */ `
     float shade = mix(1.0, mix(mix(1.0, lit, 0.28), lit, india), land);
 
     // measured field, only where the grid has data
-    vec2 g = vec2((lonlat.x - uGrid.x) / 0.25 + 0.5, (lonlat.y - uGrid.y) / 0.25 + 0.5) / uGrid.zw;
+    vec2 g = vec2((lonlat.x - uGrid.x) / ${GRID.step.toFixed(2)} + 0.5, (lonlat.y - uGrid.y) / ${GRID.step.toFixed(2)} + 0.5) / uGrid.zw;
     vec2 fa = texture2D(tA, g).rg, fb = texture2D(tB, g).rg;
     vec2 f = mix(fa, fb, uMix);
     float valid = smoothstep(0.25, 0.6, f.g) * step(0.0, g.x) * step(g.x, 1.0) * step(0.0, g.y) * step(g.y, 1.0);

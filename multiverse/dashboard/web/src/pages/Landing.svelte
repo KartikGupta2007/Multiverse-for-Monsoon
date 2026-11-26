@@ -170,7 +170,7 @@
         if (!t.isActive) { probe = null; if (layer !== 'relief') showLayer('relief') }
       } })
       ScrollTrigger.create({ trigger: story, start: () => `top+=${230 * vh()} top`, onEnter: () => scene!.ensureColumns() })
-      ScrollTrigger.create({ trigger: story, start: () => `top+=${560 * vh()} top`, onEnter: () => scene!.ensureCity() })
+      ScrollTrigger.create({ trigger: story, start: () => `top+=${560 * vh()} top`, onEnter: () => scene!.ensureCity().catch(() => {}) })
       ScrollTrigger.create({ trigger: story, start: 'top bottom', end: 'bottom top', onToggle: (t) => scene!.setVisible(t.isActive) })
     }
 
@@ -183,7 +183,8 @@
     const idle = (window as any).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 400))
     idle(() => {
       loadFields().catch(() => {})
-      fetch('/geo/blr.json').then((r) => r.json()).then((j) => (cityMeta = j)).catch(() => {})
+      // blr.json comes from dashboard.bake.city, which needs the optional city layers: without it, skip the city chapter data
+      fetch('/geo/blr.json').then((r) => (r.ok ? r.json() : null)).then((j) => (cityMeta = j?.storms ? j : null)).catch(() => {})
     })
     document.fonts?.ready.then(() => ScrollTrigger.refresh())
     ;(window as any).__scene = import.meta.env.DEV ? scene : undefined

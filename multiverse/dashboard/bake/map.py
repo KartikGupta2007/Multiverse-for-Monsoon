@@ -180,7 +180,10 @@ def bake_boundary():
     half = [np.asarray(Image.fromarray((x * 255).astype("uint8")).resize((1024, 1024), Image.LANCZOS)) / 255
             for x in (m, ndimage.gaussian_filter(elevation()[1].astype("float32"), 0.8))]
     save(np.stack([half[0], half[1], np.zeros_like(half[0])], -1), "mask.webp", quality=92, method=6)  # R India, G land
-    tidy = geom.buffer(0.035).buffer(-0.035)  # drawn line only: close delta channels and creeks so the coast reads as one line
+    # The outline has ~280k vertices; buffering it at full detail needs > 4 GB. The drawn line is simplified to
+    # 0.012° below anyway, so simplify to 0.005° (~500 m) first: same picture, about 0.3 GB.
+    simple = geom.simplify(0.005)
+    tidy = simple.buffer(0.035).buffer(-0.035)  # drawn line only: close delta channels and creeks so the coast reads as one line
     parts = [p for p in getattr(tidy, "geoms", [tidy]) if p.area > (0.0008 if p.centroid.x > 91 or p.centroid.x < 74 and p.centroid.y < 13 else 0.02)]
     rings = [[[round(x, 3), round(y, 3)] for x, y in p.simplify(0.012).exterior.coords] for p in parts]
     for ext in ("shp", "dbf", "shx", "prj"):
@@ -189,7 +192,7 @@ def bake_boundary():
     st["geometry"] = st.geometry.simplify(0.02).buffer(0)
     name_col = next(c for c in st.columns if c.lower().startswith("st_nm"))
     inner = []
-    coast = geom.boundary.buffer(0.06)
+    coast = simple.boundary.buffer(0.06)
     for g in st.geometry:
         for p in getattr(g, "geoms", [g]):
             d = p.exterior.difference(coast) if not p.is_empty else None
