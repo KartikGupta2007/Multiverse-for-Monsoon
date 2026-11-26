@@ -168,3 +168,13 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - The Bengaluru layers were rebuilt with `ndvi_source: class_default`. The flood results are unchanged.
 - Default data folder: `multiverse/data/city/` (gitignored), or `MONSOON_CITY_DATA`.
 - The remaining static layers are allowed under D14: DEM, WorldCover 2021, WorldPop 2020, OSM, BBMP drains, wards.
+
+## D24: Extensions may use any data, including live data (replaces the time limit in D14 and D22)
+- Kartik's call: the extensions bring every feature of the earlier India Climate Twin into this dashboard, including
+  a real-time national forecast.
+- The core model is unchanged: kit data only, frozen (D2, D17).
+- Extensions may use recent or live data, always labelled with its source and date on screen:
+  - live 3-day state from Open-Meteo (ECMWF IFS 0.25°), so the twin runs from today through `/simulate`;
+  - IMERG satellite rain for self-correction;
+  - the MODIS-fitted city heat coefficients.
+- Nothing about the hidden 2023–24 grader windows changes: the core model never sees this data.

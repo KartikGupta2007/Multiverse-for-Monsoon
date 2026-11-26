@@ -1,0 +1,11 @@
+{
+  "ndvi": -9.302068370019802,
+  "imperv": 0.0,
+  "albedo": -15.0,
+  "water": -3.73161055343731,
+  "fitted": true,
+  "n": 4559,
+  "imperv_fit": -4.392997067881902,
+  "imperv_source": "set to 0: MODIS daytime fits give -4.4..-0.1, never positive, once NDVI is included",
+  "albedo_source": "literature (no measured albedo layer)"
+}
