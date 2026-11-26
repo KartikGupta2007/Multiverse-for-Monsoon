@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from monsoon import data as D
-from monsoon.model import Net, Norm, static_planes
+from monsoon.model import TP, Net, Norm, static_planes
 
 LEADS = (1, 4, 8)
 
@@ -50,12 +50,22 @@ def lat_w(h: int) -> torch.Tensor:
     return torch.tensor(w / w.mean(), dtype=torch.float32)[:, None]
 
 
+def _to_model_inplace(norm: Norm, x: np.ndarray) -> np.ndarray:
+    """Norm.to_model on an array we own: the same float32 operations, no extra copies (Data Claude, #58)."""
+    x[..., TP, :, :] = np.log1p(np.maximum(x[..., TP, :, :], 0.0))
+    x -= norm.mean[:, None, None]
+    x /= norm.std[:, None, None]
+    return x
+
+
 def prepare(norm: Norm, split: str, ds, n_out: int):
     s = D.split(ds, split)
     arr = D.to_array(s)
-    x, y, t_last = D.windows(arr, s.time.values, n_in=3, n_out=n_out)
-    return (torch.tensor(norm.to_model(x)), torch.tensor(norm.to_model(y)),
-            torch.tensor(D.doy_sincos(t_last)), torch.tensor(y))
+    x, y, t_last = D.windows(arr, s.time.values, n_in=3, n_out=n_out)  # fresh copies (fancy indexing)
+    del arr
+    y_phys = torch.from_numpy(y.copy()) if split == "val" else None  # only validation scoring needs it
+    return (torch.from_numpy(_to_model_inplace(norm, x)), torch.from_numpy(_to_model_inplace(norm, y)),
+            torch.tensor(D.doy_sincos(t_last)), y_phys)
 
 
 @torch.no_grad()
@@ -147,7 +157,9 @@ def main():
     log(f"device {dev}; params {sum(p.numel() for p in net.parameters()) / 1e6:.2f} M; val windows {len(xv)}")
     epochs, ks, lrs = [int(e) for e in a.epochs.split(",")], [int(k) for k in a.rollouts.split(",")], \
         [float(x) for x in a.lr.split(",")]
+    xt = yt = dt = None
     for k, ep, lr in zip(ks, epochs, lrs):
+        del xt, yt, dt  # free the previous stage's windows before building the next ones
         xt, yt, dt, _ = prepare(norm, "train", ds, k)
         opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
         score = run_stage(net, opt, st, xt, yt, dt, k, ep, lr, dev, a.bs, val, log, lcfg)
