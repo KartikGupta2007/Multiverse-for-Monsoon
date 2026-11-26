@@ -99,3 +99,11 @@ The public submission repo is built from `multiverse/` as its root, never from t
   The brief may cite them only as prior checks of the engines. New demos and replays use 2005–2021 events, for
   example the Bengaluru floods of 2017.
 - Kit source: https://github.com/OfficialAbhinavSingh/yug-monsoon-kit (release v1.0.0).
+
+## D15: The shipped model is a small equal-weight ensemble
+- `weights/ensemble.json` lists member folders; `simulate` averages the members' rollouts. Weights are 1/n,
+  fixed in advance and never tuned.
+- Members are chosen on validation only, and must improve **both** the 5 event windows and the 20 random windows.
+- Now: v0 with its rain factor, plus run G (heavy-rain weight 2, anti-blur 0.1). Val estimate 68.2/70, against
+  66.7 for v0 alone; mean skill 0.136 on the event windows and 0.137 on the random windows.
+- Runtime cost: about 55 ms per 10 steps on 4 CPU cores.
