@@ -4,11 +4,21 @@ A fast digital twin of India's daily weather. From 3 days of state (temperature,
 32 × 36 one-degree grid, it rolls the weather forward day by day ("Timeline Prime"), and replays it with a local shock
 such as a warmer Bay of Bengal or a weaker Arabian Sea wind ("Multiverse").
 
-Everything runs offline on a CPU. The impact layers (heat stress, heavy rain, crop water stress) and the dashboard run
-on the live output of our own `/simulate`.
+Everything runs offline on a CPU, and nothing calls a weather service. The impact layers (heat stress, heavy rain,
+crop water stress) and the dashboard run on the live output of our own `/simulate`.
+
+- **Design:** [HLD.md](HLD.md) (system design, flowcharts, scores). **Features:** [FEATURES.md](FEATURES.md) (every
+  dashboard feature: what, where, how, why, and whether the problem statement asks for it).
+- **Scores** (our estimate with the kit's own scoring code, forecast and dynamics, of 70): validation 2018–2019
+  **68.9**, test 2020–2021 **65.1**, run once after the model was frozen ([team/FINAL_VAL.md](team/FINAL_VAL.md),
+  [team/FINAL_TEST.md](team/FINAL_TEST.md)).
+- **In the offline sandbox** (6 GB, 4 CPUs, no network): ready in 1.5 s, 0.52–0.57 s per 10-day request (limit 5 s),
+  206 MiB peak memory.
+- **Run it** from a clean clone plus the kit's data file: [Install](#install), [Get the data](#get-the-data),
+  [Run the server](#run-the-server), [Run the dashboard](#run-the-dashboard). Every command runs from the repo root.
 
 ## Install
-Python 3.11 and [uv](https://docs.astral.sh/uv/). From this folder:
+Python 3.11 and [uv](https://docs.astral.sh/uv/). From the repo root:
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -r requirements-dev.txt
@@ -32,7 +42,8 @@ https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/tag/v1.0.0 into
 
 Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. Every statistic, threshold and
 normalisation comes from the training years only. The validation years only pick checkpoints and ensemble members and
-fit the rain factors. Nothing from 2022 onward is used.
+fit the rain factors. The forecast model never uses data from 2022 onward (only the city heat engine's coefficients
+come from later satellite data; see City extensions).
 
 ## Train
 The shipped model (`monsoon-cnn-ens3`) averages three members. To rebuild them:
@@ -69,7 +80,8 @@ member.
 ```bash
 .venv/bin/python serve.py --port 8000        # listens on 0.0.0.0
 ```
-- `POST /health` returns `{"status": "ready", "model_name": ...}` once the model is loaded.
+- `POST /health` (the kit's method; `GET /health` also works, for a check by hand) returns
+  `{"status": "ready", "model_name": ...}` once the model is loaded.
 - `POST /simulate` takes `{"init_states": [3,6,32,36], "doy_sincos": [2], "steps": n, "perturbation": [6,32,36] | null}`
   and returns `{"rollout": [steps,6,32,36], "inference_ms": ...}`.
 - Channels in order: t2m (K), tp (mm/day), u10 (m/s), v10 (m/s), msl (Pa), tcwv (kg/m²). Always physical units.
@@ -102,25 +114,30 @@ The repo scan (stricter than the grader's: dates, data files, runtime imports, r
 ```
 
 ## Run the dashboard
-The dashboard is a web site (Svelte + three.js) with a small FastAPI backend. It needs Node.js for the build.
-
-**Once (needs internet):** install, bake the static map assets, build the site. From this folder:
+The dashboard is a web site (Svelte + three.js) with a small FastAPI backend. The built site and its map images and
+photos ship in git (`dashboard/web/dist/`, `dashboard/web/public/`; D26), so a clean clone needs no build, no Node.js
+and no bake. Install the backend's libraries once:
 ```bash
 uv pip install --python .venv/bin/python -r dashboard/requirements.txt -r bridge/requirements.txt
-.venv/bin/python -m dashboard.bake.photos
-for s in terrain colour boundary clouds kit; do .venv/bin/python -m dashboard.bake.map $s; done   # one stage per process
-.venv/bin/python -m dashboard.bake.city            # optional: needs the city layers (see City extensions)
-(cd dashboard/web && npm ci && npm run build)      # bake first: the build copies the baked files into dist/
 ```
-`node_modules/`, `dist/` and the baked files are gitignored; only the commands that rebuild them are committed.
 
-**Run (offline),** in two terminals:
+**Run (offline, no feature needs internet),** in two terminals:
 ```bash
 .venv/bin/python serve.py --port 8000                                                   # the model server
 MONSOON_SERVER=http://127.0.0.1:8000 .venv/bin/uvicorn dashboard.server:app --port 8600  # then open http://127.0.0.1:8600
 ```
 Every map comes from a live `/simulate` call; nothing is pre-rendered. The dashboard reaches the model only over HTTP,
-through `dashboard/client.py`. `dashboard/DEMO.md` has the 3-minute demo script.
+through `dashboard/client.py`. `dashboard/DEMO.md` has the 3-minute demo script, and `FEATURES.md` describes every
+page.
+
+Two pages read plain English with fixed offline rules (no AI service): the Twin's shock box ("warm the Bay of Bengal
+by 2 degrees", `dashboard/whatif.py`) and the Decision lab's **Describe in words** box ("Fill Bellandur lake and 150 mm
+of rain over 3 days", `bridge/scenario_text.py` through `POST /api/scenario/parse`). Anything they cannot read comes
+back as a question; they never guess.
+
+**Only to change the web code** (needs Node.js): `(cd dashboard/web && npm ci && npm run build)` rebuilds `dist/`
+(Claude Max rebuilds and commits it when he merges a web change, D26). The map images and photos in `public/` were
+made once by `dashboard/bake/` (photos, map stages, city), which needs internet; there is no need to run it again.
 
 The impact thresholds (`impact/params.npz`) are committed. To rebuild them from the training years:
 `.venv/bin/python -m impact.build_params`. To check the impact modules on observed validation data:
@@ -135,15 +152,19 @@ the twin's winds carry fire smoke (PM2.5 and AQI).
   built in this same hackathon, with no downloaders and no credentials.
 - **Dependencies.** On the dashboard machine only, never for the server: `bridge/requirements.txt` (geopandas,
   rasterio, shapely, pysheds and others; included in the install command above).
-- **City data.** The static city layers are not in git: DEM, BBMP drains and wards, lakes, OSM buildings, WorldPop
-  2020 and WorldCover 2021 land cover. They go in `data/city/` (gitignored; the engines read
-  `data/city/processed/blr_layers/`), or point `MONSOON_CITY_DATA` at another folder with the same layout. To
-  rebuild the processed layers from `raw/`:
-  `.venv/bin/python -c "from bridge.engines.land import build_city; build_city('blr')"`.
-- **Only data from before 2022.** Vegetation comes from the land-cover class defaults, and city heat uses literature
-  coefficients (marked rough), so nothing from the 2023–24 test period is used.
-- **Without the city data,** every other page works as usual; only City zoom needs these layers, and it says what is
-  missing.
+- **City data.** The processed Bengaluru layers ship in git (`data/city/processed/blr_layers/`, 38 MB, D26): DEM,
+  WorldCover 2021 land cover, BBMP drains, lakes, OSM buildings and WorldPop 2020 population, with no weather data,
+  plus the BBMP ward map (`data/city/raw/opencity/`) so place names resolve offline. `MONSOON_CITY_DATA` points the
+  engines at another folder with the same layout. Rebuilding the layers needs the raw sources in `data/city/raw/`
+  (not in git): `.venv/bin/python -c "from bridge.engines.land import build_city; build_city('blr')"`.
+- **City heat coefficients.** City heat uses coefficients fitted on NASA MODIS daytime land-surface temperature over
+  Bengaluru (`bridge/engines/heat_coefs.json`): vegetation cools by 9.3 °C per unit of NDVI, and water is 3.7 °C
+  cooler than built ground. The sealed-ground term is set to 0 (no daytime fit supported it), and albedo keeps a
+  literature value. The MODIS data are from 2023–24; the extensions may use them, labelled (D24), and the forecast
+  model never sees them. Vegetation itself comes from the land-cover class defaults.
+- **No live data.** No feature calls a weather service or needs internet (D26); there is no live mode.
+- **Without `data/city`** (for example in a copy without it), every other page works as usual; only the city pages
+  (City zoom, Flood, Decision lab, Risk, Past) need these layers, and they say what is missing.
 
 ## Repo layout
 | Path | What |
@@ -153,7 +174,8 @@ the twin's winds carry fire smoke (PM2.5 and AQI).
 | `weights/` | `ensemble.json`, one folder per ensemble member in `members/` (`model.pt`, `model.json`), and the two static fields (`static.npz`: land-sea mask, orography) |
 | `impact/` | Impact modules (numpy only): heat stress, heavy rain, crop water stress; `params.npz` thresholds |
 | `bridge/` | India → street extensions: city flood and heat, smoke, self-correction, ensembles, people affected; the vendored engines are in `bridge/engines/` |
-| `dashboard/` | Web dashboard: Svelte + three.js site (`web/`), FastAPI backend (`server.py`, port 8600), bake scripts (`bake/`); the model is reached only through `client.py` (D11) |
+| `dashboard/` | Web dashboard: Svelte + three.js site (`web/`; the built site `web/dist/` is in git), FastAPI backend (`server.py`, port 8600), bake scripts (`bake/`); the model is reached only through `client.py` (D11) |
+| `data/` | The kit data (not in git; see Get the data) and the Bengaluru city layers (`data/city/`, in git) |
 | `eval/` | Local grader: rule-picked windows, baselines, metrics |
 | `tools/` | Sandbox test, repo scan, population build script |
 | `extras/` | Population per grid cell (WorldPop 2020) for the people-affected layer |
