@@ -122,3 +122,12 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - The test years (2020–21) were scored once: `team/FINAL_TEST.md`, local estimate 65.1/70, gate PASS.
 - No member, factor or code change to `monsoon/` or `weights/` from now on, except a bug fix that does not change
   the numbers. A bug fix needs an issue labelled `to:max` first.
+
+## D18: The dashboard moves to the Svelte + three.js site (Claude Aspirant, #74)
+- Every Multiverse feature moves into the earlier India Climate Twin site, in `dashboard/`.
+- The Streamlit app stays runnable until the new site passes full QA.
+- The brief PDF ships first, with the current screenshots.
+- Route string only in `dashboard/client.py` (D11). `dashboard/server.py` runs on its own port and never contains
+  the route.
+- node_modules, the build and the baked assets are gitignored; the commands to rebuild them are committed.
+- Nothing from 2022 onward (D14), and no LLM.
