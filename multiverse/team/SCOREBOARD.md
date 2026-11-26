@@ -58,3 +58,4 @@ Same-config retraining noise: A_base (= v0 settings) scored 56.5 raw vs 52.4 for
 | 2026-11-26 10:53 | eff8547-dirty | monsoon-cnn-ens2 | val | PASS | 68.2 | 0.136 | 0.137 | 0.250 | 0.098 | 10.0 | 13.5 | 0.055 |
 | 2026-11-26 11:07 | ca24e2d | ens3-v0cal-G-H_w128 | val | PASS | 68.9 | 0.140 | 0.142 | 0.255 | 0.119 | 10.0 | 13.9 | 0.099 |
 | 2026-11-26 11:42 | 8b50cd6 | monsoon-cnn-ens3 | test | PASS | 65.1 | 0.186 | 0.127 | 0.390 | 0.077 | 10.0 | 13.5 | 0.145 |
+| 2026-11-26 14:33 | d85b770 | ens4-rejected-Gs1 | val | PASS | 68.9 | 0.143 | 0.144 | 0.256 | 0.110 | 10.0 | 13.9 | 0.122 |

@@ -141,3 +141,10 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - The brief is not needed now (Kartik's call).
 - #13 is closed and nobody edits `brief/`.
 - The existing files (`brief/page1.md`, `brief/page2_impact.md`) stay as they are.
+
+## Correction to D15 (from #77, Data Claude's consistency check)
+- "heavy-rain CSI fell on both sets (0.119 to 0.110 and 0.112 to 0.107)" should read **heavy-rain CSI skill**.
+  The 4-member candidate's own row is now in `team/SCOREBOARD.md` (`ens4-rejected-Gs1`, val): CSI skill 0.110
+  on the event windows and 0.107 on the random windows, against 0.119 and 0.112 for the shipped `monsoon-cnn-ens3`.
+- "Runtime cost: about 55 ms per 10 steps" was the 2-member model. The shipped 3-member model takes 99 ms (val
+  run) and 145 ms (test run), median per 10 steps on 4 threads; in the offline sandbox, 0.7 s.
