@@ -4,7 +4,7 @@ A fast digital twin of India's daily weather. From 3 days of state (temperature,
 32 × 36 one-degree grid, it rolls the weather forward day by day ("Timeline Prime"), and replays it with a local shock
 such as a warmer Bay of Bengal or a weaker Arabian Sea wind ("Multiverse").
 
-Everything runs offline on a CPU. The impact layers (heat stress, heavy rain, crop water stress) and the dashboard run
+The model server runs offline on a CPU. The impact layers (heat stress, heavy rain, crop water stress) and the dashboard run
 on the live output of our own `/simulate`.
 
 ## Install
@@ -32,7 +32,8 @@ https://github.com/OfficialAbhinavSingh/yug-monsoon-kit/releases/tag/v1.0.0 into
 
 Splits are fixed: train 2005–2017, validation 2018–2019, test 2020–2021. Every statistic, threshold and
 normalisation comes from the training years only. The validation years only pick checkpoints and ensemble members and
-fit the rain factors. Nothing from 2022 onward is used.
+fit the rain factors. The model never uses data from 2022 onward (the optional live mode below feeds the dashboard,
+never training).
 
 ## Train
 The shipped model (`monsoon-cnn-ens3`) averages three members. To rebuild them:
@@ -140,10 +141,22 @@ the twin's winds carry fire smoke (PM2.5 and AQI).
   `data/city/processed/blr_layers/`), or point `MONSOON_CITY_DATA` at another folder with the same layout. To
   rebuild the processed layers from `raw/`:
   `.venv/bin/python -c "from bridge.engines.land import build_city; build_city('blr')"`.
-- **Only data from before 2022.** Vegetation comes from the land-cover class defaults, and city heat uses literature
-  coefficients (marked rough), so nothing from the 2023–24 test period is used.
+- **Heat and vegetation.** City heat uses coefficients fitted on NASA MODIS land-surface temperature
+  (`bridge/engines/heat_coefs.json`); without that file it falls back to rough literature coefficients. Vegetation
+  comes from the land-cover class defaults.
 - **Without the city data,** every other page works as usual; only City zoom needs these layers, and it says what is
   missing.
+
+## Live mode (optional)
+The extensions may use recent and live data, always labelled with its source and date on screen (decision D24). The
+core model never sees any of it: it is trained on the kit data only and frozen.
+
+- `bridge.live.live_window()` builds today's starting state on the kit grid: the last 3 complete days from ECMWF
+  IFS 0.25° via the Open-Meteo API (no key needed), turned into the kit's daily definitions (means of the 00, 06, 12
+  and 18 UTC values; rain as the 24-hour total) and the kit's units. The twin then runs from today through
+  `/simulate` like any other start.
+- It needs internet and caches each day's state for an hour in `data/live/` (gitignored). The server (`serve.py`)
+  never needs internet.
 
 ## Repo layout
 | Path | What |
