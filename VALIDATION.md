@@ -115,14 +115,15 @@ not a hydraulic solver; DEM is a surface model (buildings included); drain width
 
 - Background PM2.5 = 10th percentile of each city's CPCB series **in the 30 days before the event** (nothing from the
   scored period); model = background + modelled fire smoke, sampled at each station's coordinates.
-- Uttarakhand BLH: Open-Meteo has none for Jan–Jun 2024, so the same season of 2023 (real ERA5) is used.
+- Uttarakhand BLH: Open-Meteo has none for Jan–Jun 2024, so ERA5 BLH for Apr–May 2024 comes straight from Copernicus
+  CDS (`scripts/download_cds_blh.py`). (An earlier run borrowed the 2023 season: Kashipur 0.30, Dehradun 0.29.)
 - Script: `scripts/run_hindcast_smoke.py` → `outputs/hindcast_*.csv`.
 
 | Station | Daily correlation | Note |
 |---|---|---|
 | Rishikesh (forest fires, Apr–May 2024) | **0.75** | fire-smoke timing captured |
-| Kashipur | 0.30 | |
-| Dehradun | 0.29 | |
+| Kashipur | 0.18 | |
+| Dehradun | 0.32 | |
 | Delhi (parali, Oct–Nov 2024) | 0.23 | bias −194 µg/m³: local traffic/industry under a shallow boundary layer dominate, not modelled |
 
 A "local emissions ÷ ventilation" term for Delhi was fitted on the first half and scored on the second; it did not
