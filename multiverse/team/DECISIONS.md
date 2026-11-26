@@ -110,3 +110,9 @@ The public submission repo is built from `multiverse/` as its root, never from t
 - Update: the shipped ensemble has 3 members (v0cal, G, H_w128 from Data Claude's sweep #51). Val estimate
   68.9/70; mean skill 0.140 on the event windows and 0.142 on the random windows. A 4th member (G with seed 1) was
   rejected: heavy-rain CSI fell on both sets (0.119 to 0.110 and 0.112 to 0.107).
+
+## D16: Never modify a previous commit
+- No `git commit --amend`, rebase, squash, filter or force-push on any commit that is already on GitHub.
+- Every fix is a new commit on top.
+- PRs are merged with "Create a merge commit" (no squash or rebase merges).
+- Your own local, never-pushed work may be cherry-picked onto a new branch, as #65 describes.
