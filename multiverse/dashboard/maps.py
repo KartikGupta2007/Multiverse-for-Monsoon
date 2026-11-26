@@ -178,3 +178,13 @@ def pick_figure(field, lat, lon, lsm, centre, radius, height=380) -> go.Figure:
     fig.update_xaxes(showgrid=False, ticksuffix="°E", range=[lon[0] - 0.5, lon[-1] + 0.5])
     fig.update_yaxes(showgrid=False, ticksuffix="°N", scaleanchor="x", range=[lat[0] - 0.5, lat[-1] + 0.5])
     return fig
+
+
+def line_chart(x, series: dict, ytitle: str, height=240) -> go.Figure:
+    colours = ["#0f7f8a", "#c73a1d", "#6b7f2a", "#7a5195", "#d08c00", "#3b5b92"]
+    fig = go.Figure([go.Scatter(x=x, y=y, name=n, mode="lines+markers", line=dict(color=colours[i % 6]))
+                     for i, (n, y) in enumerate(series.items())])
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
+                      legend=dict(orientation="h", y=1.2), xaxis=dict(title="Day", dtick=1),
+                      yaxis=dict(title=ytitle, rangemode="tozero", gridcolor="#eee"))
+    return fig
