@@ -15,6 +15,8 @@ export interface SceneState {
   pos: THREE.Vector3; look: THREE.Vector3; shift: number
   season: number; cloud: number; bank: number; white: number
   drape: number; columns: number; mix: number; smoke: number; lines: number; states: number
+  /** 0: the field drapes India only; 1: the whole kit grid, sea included (the twin's shocks sit over the sea) */
+  sea: number
   city: number; storm: number
 }
 
@@ -36,7 +38,7 @@ const TERRAIN_VERT = /* glsl */ `
 
 const TERRAIN_FRAG = /* glsl */ `
   uniform sampler2D tMay, tSep, tNormal, tMask, tCloud, tA, tB, tRamp, tSmoke;
-  uniform float uSeason, uCloud, uDrape, uMix, uSmoke, uTime, uDim;
+  uniform float uSeason, uCloud, uDrape, uMix, uSmoke, uTime, uDim, uSea;
   uniform vec4 uBox, uGrid, uSmokeBox;
   varying vec2 vUv; varying float vH; varying vec3 vW;
   void main() {
@@ -58,12 +60,12 @@ const TERRAIN_FRAG = /* glsl */ `
     vec2 f = mix(fa, fb, uMix);
     float valid = smoothstep(0.25, 0.6, f.g) * step(0.0, g.x) * step(g.x, 1.0) * step(0.0, g.y) * step(g.y, 1.0);
     vec3 fc = texture2D(tRamp, vec2(clamp(f.r / max(f.g, 0.01), 0.0, 1.0), 0.5)).rgb;
-    col = mix(col, fc * mix(0.8, 1.0, dot(col, vec3(0.33))), uDrape * valid * india * 0.94);
+    col = mix(col, fc * mix(0.8, 1.0, dot(col, vec3(0.33))), uDrape * valid * mix(india, 1.0, uSea) * 0.94);
 
     // neighbours recede: pale relief, so the country carries the colour
     float lum = dot(col, vec3(0.3, 0.59, 0.11));
     vec3 pale = mix(vec3(0.80, 0.845, 0.835), vec3(0.95, 0.955, 0.94), lum);
-    col = mix(col, pale, land * (1.0 - india) * 0.82);
+    col = mix(col, pale, land * (1.0 - india) * 0.82 * (1.0 - uSea * uDrape));
     col *= shade;
 
     // sea: two slow ripples of light, no texture fetch
@@ -161,7 +163,7 @@ export class IndiaScene {
   camera = new THREE.PerspectiveCamera(30, 1, 0.02, 60)
   s: SceneState = {
     pos: new THREE.Vector3(0.2, 3.6, 4.6), look: new THREE.Vector3(0, 0, -0.1), shift: 0,
-    season: 0, cloud: 1, bank: 1, white: 0, drape: 0, columns: 0, mix: 0, smoke: 0, lines: 1, states: 0, city: 0, storm: 0,
+    season: 0, cloud: 1, bank: 1, white: 0, drape: 0, columns: 0, mix: 0, smoke: 0, lines: 1, states: 0, sea: 0, city: 0, storm: 0,
   }
   ready: Promise<void>
   private loader = new THREE.TextureLoader()
@@ -199,7 +201,7 @@ export class IndiaScene {
     this.u = {
       tHeight: { value: zero }, tMay: { value: px }, tSep: { value: px }, tNormal: { value: flat }, tMask: { value: zero },
       tCloud: { value: zero }, tA: { value: zero }, tB: { value: zero }, tRamp: { value: px }, tSmoke: { value: zero },
-      uSeason: { value: 0 }, uCloud: { value: 0 }, uDrape: { value: 0 }, uMix: { value: 0 }, uSmoke: { value: 0 }, uTime: { value: 0 },
+      uSeason: { value: 0 }, uCloud: { value: 0 }, uDrape: { value: 0 }, uMix: { value: 0 }, uSmoke: { value: 0 }, uTime: { value: 0 }, uSea: { value: 0 },
       uDim: { value: 1 }, uRelief: { value: RELIEF }, uRise: { value: 0 },
       uBox: { value: new THREE.Vector4(...BBOX) }, uGrid: { value: new THREE.Vector4(GRID.lon0, GRID.lat0, GRID.w, GRID.h) },
       uSmokeBox: { value: new THREE.Vector4(...SMOKE_BOX) },
@@ -450,7 +452,7 @@ export class IndiaScene {
     const s = this.s, u = this.u
     u.uTime.value = this.still ? 0 : t
     u.uSeason.value = s.season; u.uCloud.value = s.cloud; u.uDrape.value = s.drape; u.uMix.value = s.mix
-    u.uSmoke.value = s.smoke; u.uRise.value = s.columns; u.uDim.value = 1 - s.city
+    u.uSmoke.value = s.smoke; u.uSea.value = s.sea; u.uRise.value = s.columns; u.uDim.value = 1 - s.city
     this.india.visible = s.city < 0.99
     this.clouds.visible = s.cloud > 0.01
     if (this.columns) this.columns.visible = s.columns > 0.005

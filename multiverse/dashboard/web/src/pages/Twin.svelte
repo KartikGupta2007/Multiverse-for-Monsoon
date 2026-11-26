@@ -103,7 +103,7 @@
     scene = new IndiaScene(canvas)
     scene.fit = false
     const s = scene.s
-    s.pos.set(0.05, 4.6, 2.5); s.look.set(0.05, 0, -0.05); s.cloud = 0; s.bank = 0; s.lines = 1; s.states = 1
+    s.pos.set(0.05, 4.6, 2.5); s.look.set(0.05, 0, -0.05); s.cloud = 0; s.bank = 0; s.lines = 1; s.states = 1; s.sea = 1
     const ctl = new OrbitControls(scene.camera, canvas)
     ctl.target.copy(s.look); scene.camera.position.copy(s.pos)
     ctl.enableDamping = true; ctl.minDistance = 0.6; ctl.maxDistance = 7; ctl.maxPolarAngle = 1.35; ctl.screenSpacePanning = false
