@@ -77,6 +77,10 @@
     const cols = k === 1 && view !== 'diff'
     scene.s.drape = cols ? 0.55 : 1; scene.s.columns = cols ? 1 : 0
     if (cols) scene.ensureColumns()
+    // rain falls where the run rains, slanted by the same day's wind; heavy rain in strong wind draws as a storm
+    const all = view === 'prime' ? prime : multi
+    if (cols && all) scene.setRain(f.v, slice(all, day, 2), slice(all, day, 3))
+    scene.s.rain = cols ? 1 : 0
     scene.touch()
   }
   $effect(() => { field; paint() })
@@ -176,7 +180,7 @@
           <input type="text" class="words" value={text} oninput={(e) => words(e.currentTarget.value)} placeholder="Warm the Bay of Bengal by 2 degrees" aria-label="Describe a shock in words" />
           {#if parsed?.spec}<p class="ok">Understood: {parsed.describe}{parsed.steps ? `, ${parsed.steps} days` : ''}.</p>
           {:else if text.trim()}<p class="hint">{parsed?.hint ?? 'Reading…'}</p>
-          {:else}<p class="hint">Plain English, read by fixed rules on this machine. No AI service.</p>{/if}
+          {:else}<p class="hint">Plain English, read by fixed rules. No AI service.</p>{/if}
         {/if}
       </div>
       <button class="btn" onclick={go} disabled={busy || (kind === 'words' && !parsed?.spec)}>{#if busy}<Spinner label="Running both timelines…" />{:else}Run Prime and Multiverse{/if}</button>

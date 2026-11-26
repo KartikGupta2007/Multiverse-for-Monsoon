@@ -13,6 +13,7 @@
   import GridMap from '../ui/GridMap.svelte'
   import Slider from '../ui/Slider.svelte'
   import RunBar from '../ui/RunBar.svelte'
+  import LakeGauge from '../ui/LakeGauge.svelte'
 
   const N = 32 * 36
   let rain = $state<any>(null), rainErr = $state<unknown>(null)
@@ -108,7 +109,11 @@
             <div><dt>{l}</dt><dd><span class="p">{fmt(city.prime[key], key === 't_cell_c' ? 1 : 0)}{u}</span><span class="arrow">→</span>{fmt(city.multi[key], key === 't_cell_c' ? 1 : 0)}{u}</dd></div>
           {/each}
         </div>
-        <p class="hint">Prime → Multiverse. People and buildings in water: {city.multi.people == null ? 'the population layer is not on this machine' : `${fmt(city.multi.people)} people, ${fmt(city.multi.buildings)} buildings`}.</p>
+        <div class="lakes">
+          <LakeGauge label="Lakes already full, Prime" value={city.prime.lake_fill} />
+          <LakeGauge label="Lakes already full, Multiverse" value={city.multi.lake_fill} />
+        </div>
+        <p class="hint">Full lakes cannot take more storm water, so it runs on to the streets. Prime → Multiverse. People and buildings in water: {city.multi.people == null ? 'no population data for this run' : `${fmt(city.multi.people)} people, ${fmt(city.multi.buildings)} buildings`}.</p>
       {/if}
     </section>
     <div class="seg layers">{#each [['depth', 'Water depth'], ['prob', 'Flood chance'], ['heat', 'Air temperature']] as [k, t]}<button aria-pressed={layer === k} onclick={() => (layer = k as any)}>{t}</button>{/each}</div>
@@ -182,6 +187,8 @@
   .kpis dt { color: var(--ink-2); font-size: .95rem; }
   .kpis dd { font-size: 1.7rem; font-weight: 640; letter-spacing: -0.015em; }
   .kpis .p { color: var(--ink-2); font-weight: 500; font-size: 1.2rem; }
+  .lakes { display: flex; flex-wrap: wrap; gap: 16px 36px; margin-top: 4px; }
+  .engine > .lakes { grid-column: 2; }
   .arrow { margin: 0 8px; color: var(--ink-2); font-weight: 400; font-size: 1.1rem; }
   .engine > .hint { grid-column: 2; }
   .layers { width: fit-content; }
@@ -193,5 +200,5 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   label { display: grid; gap: 4px; }
   .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 10px; align-items: start; }
-  @media (max-width: 900px) { .split, .engine, .maps, .three { grid-template-columns: 1fr; } .engine > .hint { grid-column: 1; } .box { height: 50dvh; } }
+  @media (max-width: 900px) { .split, .engine, .maps, .three { grid-template-columns: 1fr; } .engine > .hint, .engine > .lakes { grid-column: 1; } .box { height: 50dvh; } }
 </style>

@@ -6,6 +6,7 @@
   import Missing from '../ui/Missing.svelte'
   import Slider from '../ui/Slider.svelte'
   import CityMap from '../ui/CityMap.svelte'
+  import LakeGauge from '../ui/LakeGauge.svelte'
   import { api, fmt, longDate } from '../lib/api'
   import { setImage, addCityLines } from '../lib/maplayers'
 
@@ -43,11 +44,12 @@
         <Slider label="Storm factor" bind:value={factor} min={1} max={8} step={0.5} format={(v) => `× ${v}`} onchange={load} />
         <dl class="facts">
           <dt>Storm rain on the wettest day</dt><dd>{fmt(res.rain_mm)} mm</dd>
-          <dt>Lakes already full from the days before</dt><dd>{fmt(100 * res.lake_fill)} %</dd>
           <dt>Flooded deeper than 0.3 m</dt><dd>{fmt(res.deep_ha)} ha</dd>
           <dt>Flood hotspots</dt><dd>{fmt(res.n_hotspots)}</dd>
           <dt>Deepest water</dt><dd>{fmt(res.max_depth, 2)} m</dd>
         </dl>
+        <LakeGauge label="Lakes already full from the days before" value={res.lake_fill} />
+        <p class="hint">Full lakes cannot take more storm water, so it runs on to the streets.</p>
       {:else if !err}<p class="hint"><Spinner label="Finding the week and running the flood engine…" /></p>{/if}
       {#if busy && res}<p class="hint"><Spinner label="Running the flood engine…" /></p>{/if}
       {#if err}<Missing error={err} what="The replay" />{/if}

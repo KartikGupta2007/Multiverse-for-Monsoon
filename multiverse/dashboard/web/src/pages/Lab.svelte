@@ -20,8 +20,8 @@
     { k: 'road', name: 'Road', how: 'Click along the route, double-click to finish.' },
     { k: 'trees', name: 'Trees', how: 'Draw an area to plant.' },
     { k: 'fire', name: 'Fire', how: 'Draw the burned area. Burned ground sheds more water.' },
-    { k: 'lake', name: 'Fill a lake', how: 'Click a lake on the map. It is filled and built on.' },
-    { k: 'drain', name: 'Narrow a drain', how: 'Set the cut below, then click a drain line.' },
+    { k: 'lake', name: 'Fill a lake', how: 'Point at a lake (it lights up), then click. It is filled and built on, and shows hatched brown.' },
+    { k: 'drain', name: 'Narrow a drain', how: 'Set the cut below, then click a blue drain line. The narrowed stretch shows as a dashed red line.' },
   ]
   interface Item { id: number; label: string; edit: any; kind?: Kind; ring?: [number, number][]; fx?: any }
 
@@ -74,6 +74,15 @@
     if (tool === 'trees') add({ label: `Trees on ${area}, greenness +${ndvi}`, edit: { type: 'plant_trees', ndvi_add: ndvi, geom: g }, kind: 'trees', ring: r })
     if (tool === 'fire') add({ label: `Fire on ${area}, ${fuel === 'forest' ? 'forest' : 'rice straw'}`, edit: { type: 'burn', fuel, geom: g }, fx: { type: 'Feature', properties: { k: 'burn' }, geometry: g } })
   }
+  // brown stripes on sand: a filled lake must not read as water any more
+  function hatch() {
+    const n = 24, c = document.createElement('canvas'); c.width = c.height = n
+    const x = c.getContext('2d')!
+    x.fillStyle = '#e3d3b4'; x.fillRect(0, 0, n, n)
+    x.strokeStyle = '#8a5a2b'; x.lineWidth = 4
+    for (const o of [-n, 0, n]) { x.beginPath(); x.moveTo(o, n); x.lineTo(o + n, 0); x.stroke() }
+    return x.getImageData(0, 0, n, n)
+  }
   const lineKm = (r: [number, number][]) => r.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - r[i][0]) * 111.32 * Math.cos((p[1] * Math.PI) / 180), (p[1] - r[i][1]) * 110.57), 0)
 
   function pick(t: Tool) {
@@ -82,6 +91,8 @@
     if (!draw) return
     draw.setMode(tool === 'road' ? 'linestring' : tool && tool !== 'lake' && tool !== 'drain' ? 'polygon' : 'static')
     map!.getCanvas().style.cursor = tool === 'lake' || tool === 'drain' ? 'crosshair' : ''
+    if (map!.getLayer('lakes')) map!.setPaintProperty('lakes', 'fill-opacity', tool === 'lake' ? 0.85 : 0.62)
+    if (map!.getLayer('lakes-hover') && tool !== 'lake') map!.setFilter('lakes-hover', ['==', ['get', 'id'], -1])
   }
 
   function ready(m: maplibregl.Map) {
@@ -92,8 +103,23 @@
       addCityLines(m, v)
       m.addLayer(city!)
       m.addSource('labfx', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-      m.addLayer({ id: 'labfx-fill', type: 'fill', source: 'labfx', filter: ['!=', ['get', 'k'], 'road'], paint: { 'fill-color': ['match', ['get', 'k'], 'burn', '#3b2b22', 'drain', '#c73a1d', '#d9c7aa'], 'fill-opacity': ['match', ['get', 'k'], 'burn', 0.55, 0.7] } }, 'city3d')
-      m.addLayer({ id: 'labfx-line', type: 'line', source: 'labfx', paint: { 'line-color': ['match', ['get', 'k'], 'road', '#3a4047', 'drain', '#c73a1d', '#8d7a5c'], 'line-width': ['match', ['get', 'k'], 'road', 7, 'drain', 4, 1] } }, 'city3d')
+      m.addImage('lake-filled', hatch(), { pixelRatio: 2 })
+      const only = (...k: string[]): any => ['in', ['get', 'k'], ['literal', k]]
+      m.addLayer({ id: 'labfx-fill', type: 'fill', source: 'labfx', filter: only('built', 'burn'), paint: { 'fill-color': ['match', ['get', 'k'], 'burn', '#3b2b22', '#d9c7aa'], 'fill-opacity': ['match', ['get', 'k'], 'burn', 0.55, 0.7] } }, 'city3d')
+      m.addLayer({ id: 'labfx-line', type: 'line', source: 'labfx', filter: only('built', 'burn', 'road'), paint: { 'line-color': ['match', ['get', 'k'], 'road', '#3a4047', '#8d7a5c'], 'line-width': ['match', ['get', 'k'], 'road', 7, 1] } }, 'city3d')
+      // a filled lake: hatched earth with a dashed edge, over the old water
+      m.addLayer({ id: 'labfx-lake', type: 'fill', source: 'labfx', filter: only('lakefill'), paint: { 'fill-pattern': 'lake-filled', 'fill-opacity': 0.95 } }, 'city3d')
+      m.addLayer({ id: 'labfx-lake-line', type: 'line', source: 'labfx', filter: only('lakefill'), paint: { 'line-color': '#7a4a1e', 'line-width': 2.5, 'line-dasharray': [2, 1.2] } }, 'city3d')
+      // a narrowed drain: bold dashed red on a white casing, above the normal drains
+      m.addLayer({ id: 'labfx-drain-casing', type: 'line', source: 'labfx', filter: only('drain'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } }, 'city3d')
+      m.addLayer({ id: 'labfx-drain', type: 'line', source: 'labfx', filter: only('drain'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#c73a1d', 'line-width': 9, 'line-dasharray': [1.2, 0.8] } }, 'city3d')
+      // in lake mode the lake under the pointer lights up, so it is clear what a click fills
+      m.addLayer({ id: 'lakes-hover', type: 'line', source: 'lakes', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': '#f3a712', 'line-width': 3.5 } }, 'city3d')
+      m.on('mousemove', (e) => {
+        if (tool !== 'lake') return
+        const f = m.queryRenderedFeatures(e.point, { layers: ['lakes'] })[0] as any
+        m.setFilter('lakes-hover', ['==', ['get', 'id'], f ? f.properties.id : -1])
+      })
       m.on('click', (e) => {
         if (tool === 'lake') {
           const f = m.queryRenderedFeatures(e.point, { layers: ['lakes'] })[0] as any
@@ -101,7 +127,7 @@
           const p = f.properties, geo = vectors.lakes.features.find((x: any) => x.properties.id === p.id)?.geometry ?? f.geometry
           const r = geo.type === 'Polygon' ? geo.coordinates[0] : geo.coordinates[0][0]
           if (items.some((i) => i.edit.type === 'remove_lake' && i.edit.id === p.id)) return
-          add({ label: `Fill ${p.name}, ${fmt(ha(r), 1)} ha`, edit: { type: 'remove_lake', id: p.id, replace_with: 'built' }, kind: 'residential', ring: r, fx: { type: 'Feature', properties: { k: 'built' }, geometry: geo } })
+          add({ label: `Fill ${p.name}, ${fmt(ha(r), 1)} ha`, edit: { type: 'remove_lake', id: p.id, replace_with: 'built' }, kind: 'residential', ring: r, fx: { type: 'Feature', properties: { k: 'lakefill' }, geometry: geo } })
           warn = ''
         }
         if (tool === 'drain') {
