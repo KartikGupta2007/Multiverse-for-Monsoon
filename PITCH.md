@@ -51,6 +51,7 @@ how many buildings, where smoke goes — so a decision can be tested before anyo
   refreshes both before the demo.
 
 ## Before the demo
-1. `.venv/bin/python -u scripts/download_recent.py` (refresh IMD real-time + IMERG Late).
+1. `.venv/bin/python -u scripts/prepare_demo.py` (refresh IMD real-time + IMERG Late, precompute the live 3-day
+   flood outlook and satellite nowcast into `outputs/live_*`).
 2. `.venv/bin/streamlit run app/app.py`, open each tab once (warms the caches).
 3. Have `VALIDATION.md` open in a second window for questions.
