@@ -66,3 +66,9 @@ def test_people_affected_counts_flagged_cells():
     flags = np.zeros((2, 32, 36), bool); flags[0, 0, 0] = True; flags[1, 0, 0] = flags[1, 1, 1] = True
     r = sim.people_affected(flags, people)
     assert list(r["per_day"]) == [100.0, 150.0] and r["any_day"] == 150.0
+
+
+def test_chance_calibration_maps_raw_share_to_observed_frequency():
+    assert abs(np.interp(1.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.602) < 1e-9
+    assert abs(np.interp(0.0, *sim.CHANCE_CAL["tp>10mm"]) - 0.027) < 1e-9
+    assert np.all(np.diff(sim.CHANCE_CAL["tp>10mm"][1]) >= 0)  # monotone

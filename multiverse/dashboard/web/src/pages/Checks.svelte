@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import { api, f32, fmt } from '../lib/api'
   import { RAMPS } from '../lib/ramps'
@@ -10,7 +11,10 @@
   import RunBar from '../ui/RunBar.svelte'
 
   const REGIONS = ['bay_of_bengal', 'arabian_sea', 'west_coast', 'indo_gangetic_plain', 'central_india', 'north_west', 'south_peninsula']
-  const nice = (r: string) => r.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+  const NAMES: Record<string, string> = { bay_of_bengal: 'Bay of Bengal', arabian_sea: 'Arabian Sea', india_land: 'Indian land',
+    west_coast: 'West coast', indo_gangetic_plain: 'Indo-Gangetic Plain', central_india: 'Central India', north_west: 'North-west',
+    south_peninsula: 'South peninsula' }
+  const nice = (r: string) => NAMES[r] ?? r.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
   let kind = $state<'warm_bay' | 'weak_arabian_wind'>('warm_bay'), dch = $state<0 | 1>(0)
   let dose = $state<any>(null), doseErr = $state<unknown>(null)
   let target = $state('central_india'), sday = $state(4), sch = $state<0 | 1>(0)
@@ -67,7 +71,7 @@
       <select id="tg" bind:value={target} onchange={loadSens}>{#each REGIONS as r}<option value={r}>{nice(r)}</option>{/each}</select>
       <Slider label="Day" bind:value={sday} min={1} max={run.steps} ticks={[1, run.steps]} format={(d) => `+${d}`} onchange={loadSens} />
       <div class="seg"><button aria-pressed={sch === 0} onclick={() => { sch = 0; loadSens() }}>Temperature</button><button aria-pressed={sch === 1} onclick={() => { sch = 1; loadSens() }}>Rain</button></div>
-      {#if busy}<p class="hint">Running 7 regions…</p>{/if}
+      {#if busy}<p class="hint"><Spinner label="Running 7 regions…" /></p>{/if}
     </div>
     <div class="pair">
       {#if sensErr}<Missing error={sensErr} what="The sensitivity runs" />{/if}

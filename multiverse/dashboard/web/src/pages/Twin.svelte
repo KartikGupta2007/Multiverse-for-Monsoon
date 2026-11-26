@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import { onMount } from 'svelte'
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
   import { IndiaScene } from '../lib/IndiaScene'
@@ -178,7 +179,7 @@
           {:else}<p class="hint">Plain English, read by fixed rules on this machine. No AI service.</p>{/if}
         {/if}
       </div>
-      <button class="btn" onclick={go} disabled={busy || (kind === 'words' && !parsed?.spec)}>{busy ? 'Running both timelines…' : 'Run Prime and Multiverse'}</button>
+      <button class="btn" onclick={go} disabled={busy || (kind === 'words' && !parsed?.spec)}>{#if busy}<Spinner label="Running both timelines…" />{:else}Run Prime and Multiverse{/if}</button>
     {/if}
     {#if err}<Missing error={err} what="This run" />{/if}
     {#if res}
@@ -209,7 +210,7 @@
         {#if field}<Legend ramp={field.ramp} title={view === 'diff' ? `${CHANNELS[k].name}, Multiverse − Prime` : CHANNELS[k].name} />{/if}
       </div>
     {/if}
-    {#if busy}<div class="over busy">Calling the model server…</div>{/if}
+    {#if busy}<div class="over busy"><Spinner label="Calling the model server…" size={18} /></div>{/if}
   </div>
 </div>
 

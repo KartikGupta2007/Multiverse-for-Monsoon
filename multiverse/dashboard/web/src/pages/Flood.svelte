@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from '../ui/Spinner.svelte'
   import * as maplibregl from 'maplibre-gl'
   import CityMap from '../ui/CityMap.svelte'
   import Slider from '../ui/Slider.svelte'
@@ -63,7 +64,7 @@
         <button aria-pressed={show === 'depth'} onclick={() => (show = 'depth')}>Water depth</button>
       </div>
     </div>
-    {#if busy && !res}<p class="hint" role="status">Running 30 storms on the city. The first run takes about a minute.</p>{/if}
+    {#if busy && !res}<p class="hint"><Spinner label="Running 30 storms on the city. The first run takes about a minute." /></p>{/if}
     {#if err}<Missing error={err} what="The flood map" />{/if}
     {#if res}
       <Kpis items={[
@@ -83,7 +84,7 @@
         <p class="label">{show === 'prob' ? 'Chance of water over 0.3 m' : 'Mean water depth, m'}</p>
         <div class="bar" style="background:{gradient(legend.colors.map((c: string, i: number) => [i / (legend.colors.length - 1), c]))}"></div>
         <div class="ends"><span>{show === 'prob' ? '5%' : '0.05'}</span><span>{show === 'prob' ? '100%' : fmt(legend.hi, 1)}</span></div>
-        {#if busy}<p class="hint">Running 30 storms…</p>{/if}
+        {#if busy}<p class="hint"><Spinner label="Running 30 storms…" /></p>{/if}
       </div>
     {/if}
   </div>
