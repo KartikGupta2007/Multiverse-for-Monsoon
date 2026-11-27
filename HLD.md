@@ -57,7 +57,7 @@ flowchart LR
     W -->|/api/...| B[Dashboard backend<br/>FastAPI :8600]
     B -->|dashboard/client.py<br/>POST /simulate| S[serve.py :8000]
     S --> M[monsoon/rollout.py<br/>ensemble of 3 CNNs]
-    M --> WT[(weights/<br/>plain git, 7.6 MB)]
+    M --> WT[(weights/<br/>plain git, 7.9 MB)]
     B --> I[impact/<br/>national modules]
     B --> BR[bridge/<br/>city engines, chance maps,<br/>self-correction]
     B --> K[(kit data .nc<br/>start days, truth)]
