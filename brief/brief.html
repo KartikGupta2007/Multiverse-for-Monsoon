@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Multiverse of Monsoon: brief</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --ink: #12232b; --ink2: #4a5b63; --teal: #0a4c5c; --teal2: #1f7a8c; --mari: #e8890c; --line: #d5e0e3; --wash: #f1f6f7; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  body { font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 8.6pt; line-height: 1.38; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 210mm; height: 297mm; padding: 11mm 12mm 9mm; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; gap: 3.2mm; }
+  .sheet:last-child { page-break-after: auto; }
+  h1, h2, h3 { font-family: "Iowan Old Style", Charter, Georgia, serif; font-weight: 700; color: var(--teal); }
+  h1 { font-size: 21pt; line-height: 1.05; letter-spacing: -0.2px; }
+  h2 { font-size: 11.2pt; margin-bottom: 1.2mm; }
+  h3 { font-size: 9.2pt; margin-bottom: .6mm; color: var(--ink); }
+  .kicker { font-size: 7.4pt; letter-spacing: 1.4px; text-transform: uppercase; color: var(--mari); font-weight: 700; }
+  .top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.6pt solid var(--teal); padding-bottom: 2mm; }
+  .top .meta { text-align: right; font-size: 7.6pt; color: var(--ink2); line-height: 1.4; }
+  .lede { font-family: "Iowan Old Style", Charter, Georgia, serif; font-size: 10.2pt; line-height: 1.42; color: var(--ink); }
+  .lede b { color: var(--teal); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  p + p { margin-top: 1.2mm; }
+  ul { list-style: none; display: grid; gap: 1.1mm; }
+  li { position: relative; padding-left: 3.6mm; }
+  li::before { content: ""; position: absolute; left: 0; top: 1.55mm; width: 1.6mm; height: 1.6mm; background: var(--mari); }
+  li b, p b { color: var(--ink); font-weight: 650; }
+  .fig { border: .6pt solid var(--line); background: var(--wash); padding: 2mm 2.2mm 1.4mm; }
+  .fig svg { width: 100%; height: auto; display: block; }
+  .cap { font-size: 7.3pt; color: var(--ink2); margin-top: 1mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 8pt; }
+  th { text-align: right; font-weight: 650; color: var(--ink2); padding: 0 0 .8mm 2mm; font-size: 7.4pt; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  td { border-top: .5pt solid var(--line); padding: .9mm 0 .9mm 2mm; text-align: right; font-variant-numeric: tabular-nums; }
+  td:first-child { color: var(--ink2); }
+  .strong { font-weight: 700; color: var(--teal); }
+  .note { font-size: 7.4pt; color: var(--ink2); }
+  .feat { display: grid; grid-template-columns: 1fr 1fr; gap: 2.6mm 5mm; }
+  .feat article { border-left: 2.2pt solid var(--teal2); padding: .4mm 0 .4mm 3mm; }
+  .feat .q { font-family: "Iowan Old Style", Charter, Georgia, serif; font-style: italic; color: var(--teal); font-size: 9.4pt; margin-bottom: .5mm; }
+  .case { background: var(--wash); border: .6pt solid var(--line); padding: 2.4mm 3mm; display: grid; grid-template-columns: 1.05fr 1fr; gap: 4mm; align-items: start; }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
+  .shots figure img { width: 100%; height: 52mm; object-fit: cover; object-position: center; border: .6pt solid var(--line); display: block; }
+  .shots figcaption { font-size: 7.2pt; color: var(--ink2); margin-top: .8mm; line-height: 1.3; }
+  .foot { margin-top: auto; border-top: .6pt solid var(--line); padding-top: 1.6mm; display: flex; justify-content: space-between; font-size: 7.2pt; color: var(--ink2); }
+</style>
+</head>
+<body>
+
+<!-- ============================== PAGE 1 ============================== -->
+<section class="sheet">
+  <header class="top">
+    <div>
+      <p class="kicker">Track 2 · Brief · Page 1 of 2 · The engine</p>
+      <h1>Multiverse of Monsoon</h1>
+    </div>
+    <div class="meta">A causal digital twin of India’s weather<br>Kit grid: 32 × 36 cells at 1°, 6 fields, 2005–2021<br>Runs offline on 4 CPU cores in half a second</div>
+  </header>
+
+  <p class="lede">Weather apps answer whether it will rain tomorrow. We set out to answer a richer question: <b>what would India’s
+    atmosphere have done if one thing had been different?</b> From three observed days, our twin rolls the subcontinent’s
+    weather forward day by day; nudge a single region (a warmer Bay of Bengal, a faltering Arabian Sea wind) and it shows
+    how the consequence travels, first locally, then outward, all the way down to a street in Bengaluru.</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 760 246" xmlns="http://www.w3.org/2000/svg" font-family="Avenir Next, Helvetica Neue, Arial" font-size="9.5">
+      <defs>
+        <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1f7a8c"/></marker>
+        <marker id="m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#e8890c"/></marker>
+      </defs>
+      <!-- lane labels -->
+      <text x="6" y="14" font-size="8" font-weight="700" fill="#e8890c" letter-spacing="1">LEARN (OFFLINE, ONCE)</text>
+      <text x="6" y="130" font-size="8" font-weight="700" fill="#e8890c" letter-spacing="1">SERVE (LIVE, EVERY REQUEST)</text>
+      <!-- learn lane -->
+      <g>
+        <rect x="6" y="22" width="118" height="78" rx="4" fill="#fff" stroke="#0a4c5c"/>
+        <text x="65" y="40" text-anchor="middle" font-weight="700" fill="#0a4c5c">Kit dataset</text>
+        <text x="65" y="55" text-anchor="middle" fill="#4a5b63">temperature, rain, winds,</text>
+        <text x="65" y="67" text-anchor="middle" fill="#4a5b63">pressure, water vapour</text>
+        <text x="65" y="82" text-anchor="middle" fill="#4a5b63">2005–2021, daily, 1°</text>
+        <text x="65" y="94" text-anchor="middle" fill="#4a5b63" font-size="8.5">no outside weather data</text>
+      </g>
+      <g>
+        <rect x="146" y="22" width="300" height="78" rx="4" fill="#fff" stroke="#0a4c5c"/>
+        <text x="296" y="38" text-anchor="middle" font-weight="700" fill="#0a4c5c">Training (2005–2017) and every choice on 2018–2019</text>
+        <rect x="156" y="48" width="62" height="40" rx="3" fill="#e7f1f3"/><text x="187" y="64" text-anchor="middle" font-weight="650">K = 1</text><text x="187" y="78" text-anchor="middle" fill="#4a5b63" font-size="8.3">one day</text>
+        <rect x="228" y="48" width="62" height="40" rx="3" fill="#e7f1f3"/><text x="259" y="64" text-anchor="middle" font-weight="650">K = 4</text><text x="259" y="78" text-anchor="middle" fill="#4a5b63" font-size="8.3">4-day chains</text>
+        <rect x="300" y="48" width="62" height="40" rx="3" fill="#e7f1f3"/><text x="331" y="64" text-anchor="middle" font-weight="650">K = 8</text><text x="331" y="78" text-anchor="middle" fill="#4a5b63" font-size="8.3">8-day chains</text>
+        <rect x="372" y="48" width="66" height="40" rx="3" fill="#fdf1e1"/><text x="405" y="62" text-anchor="middle" font-weight="650" font-size="8.6">keep if better</text><text x="405" y="74" text-anchor="middle" fill="#4a5b63" font-size="8.3">rain factor,</text><text x="405" y="84" text-anchor="middle" fill="#4a5b63" font-size="8.3">ensemble pick</text>
+        <line x1="218" y1="68" x2="226" y2="68" stroke="#1f7a8c" marker-end="url(#a)"/><line x1="290" y1="68" x2="298" y2="68" stroke="#1f7a8c" marker-end="url(#a)"/><line x1="362" y1="68" x2="370" y2="68" stroke="#1f7a8c" marker-end="url(#a)"/>
+      </g>
+      <g>
+        <rect x="468" y="22" width="132" height="78" rx="4" fill="#0a4c5c"/>
+        <text x="534" y="40" text-anchor="middle" font-weight="700" fill="#fff">Frozen ensemble</text>
+        <text x="534" y="55" text-anchor="middle" fill="#d9eef2">3 residual CNNs</text>
+        <text x="534" y="67" text-anchor="middle" fill="#d9eef2">3×3 convolutions only</text>
+        <text x="534" y="79" text-anchor="middle" fill="#d9eef2">weights in git, 7.6 MB</text>
+        <text x="534" y="92" text-anchor="middle" fill="#ffd9a3" font-size="8.4">test 2020–21 scored once</text>
+      </g>
+      <g>
+        <rect x="622" y="22" width="132" height="78" rx="4" fill="#fff" stroke="#0a4c5c"/>
+        <text x="688" y="40" text-anchor="middle" font-weight="700" fill="#0a4c5c">Guard rails</text>
+        <text x="688" y="55" text-anchor="middle" fill="#4a5b63">rain ≥ 0, vapour ≥ 0</text>
+        <text x="688" y="67" text-anchor="middle" fill="#4a5b63">physical limits per day</text>
+        <text x="688" y="79" text-anchor="middle" fill="#4a5b63">deterministic; zero shock</text>
+        <text x="688" y="91" text-anchor="middle" fill="#4a5b63">is bit-identical</text>
+      </g>
+      <line x1="124" y1="61" x2="144" y2="61" stroke="#1f7a8c" stroke-width="1.3" marker-end="url(#a)"/>
+      <line x1="446" y1="61" x2="466" y2="61" stroke="#1f7a8c" stroke-width="1.3" marker-end="url(#a)"/>
+      <line x1="600" y1="61" x2="620" y2="61" stroke="#1f7a8c" stroke-width="1.3" marker-end="url(#a)"/>
+      <!-- serve lane -->
+      <g>
+        <rect x="6" y="140" width="118" height="44" rx="4" fill="#fff" stroke="#e8890c"/>
+        <text x="65" y="157" text-anchor="middle" font-weight="700" fill="#b4630a">Benchmark grader</text>
+        <text x="65" y="172" text-anchor="middle" fill="#4a5b63">hidden 2023–24 requests</text>
+        <rect x="6" y="194" width="118" height="44" rx="4" fill="#fff" stroke="#e8890c"/>
+        <text x="65" y="211" text-anchor="middle" font-weight="700" fill="#b4630a">A person, a browser</text>
+        <text x="65" y="226" text-anchor="middle" fill="#4a5b63">12-page 3D dashboard</text>
+      </g>
+      <g>
+        <rect x="160" y="140" width="150" height="98" rx="4" fill="#0a4c5c"/>
+        <text x="235" y="159" text-anchor="middle" font-weight="700" fill="#fff">serve.py</text>
+        <text x="235" y="175" text-anchor="middle" fill="#d9eef2">POST /health, /simulate</text>
+        <text x="235" y="189" text-anchor="middle" fill="#d9eef2">3 days in → N days out</text>
+        <text x="235" y="203" text-anchor="middle" fill="#d9eef2">optional local shock</text>
+        <text x="235" y="217" text-anchor="middle" fill="#d9eef2">CPU, offline, 0.5 s / 10 days</text>
+        <text x="235" y="231" text-anchor="middle" fill="#ffd9a3" font-size="8.4">the only door to the model</text>
+      </g>
+      <g>
+        <rect x="346" y="140" width="128" height="98" rx="4" fill="#fff" stroke="#0a4c5c"/>
+        <text x="410" y="159" text-anchor="middle" font-weight="700" fill="#0a4c5c">Two timelines</text>
+        <text x="410" y="176" text-anchor="middle" fill="#4a5b63">Prime: as observed</text>
+        <text x="410" y="190" text-anchor="middle" fill="#4a5b63">Multiverse: with shock</text>
+        <text x="410" y="204" text-anchor="middle" fill="#4a5b63">difference = the</text>
+        <text x="410" y="217" text-anchor="middle" fill="#4a5b63">shock’s own footprint</text>
+      </g>
+      <g>
+        <rect x="510" y="140" width="244" height="98" rx="4" fill="#fff" stroke="#0a4c5c"/>
+        <text x="632" y="157" text-anchor="middle" font-weight="700" fill="#0a4c5c">Consequences, computed live</text>
+        <rect x="520" y="166" width="108" height="30" rx="3" fill="#e7f1f3"/><text x="574" y="179" text-anchor="middle" font-weight="650" font-size="8.6">National impact</text><text x="574" y="190" text-anchor="middle" fill="#4a5b63" font-size="8">heat · heavy rain · crops</text>
+        <rect x="636" y="166" width="108" height="30" rx="3" fill="#e7f1f3"/><text x="690" y="179" text-anchor="middle" font-weight="650" font-size="8.6">Bengaluru, 30 m</text><text x="690" y="190" text-anchor="middle" fill="#4a5b63" font-size="8">flood · heat · smoke</text>
+        <rect x="520" y="202" width="108" height="30" rx="3" fill="#e7f1f3"/><text x="574" y="215" text-anchor="middle" font-weight="650" font-size="8.6">Uncertainty</text><text x="574" y="226" text-anchor="middle" fill="#4a5b63" font-size="8">chance maps · people</text>
+        <rect x="636" y="202" width="108" height="30" rx="3" fill="#fdf1e1"/><text x="690" y="215" text-anchor="middle" font-weight="650" font-size="8.6">Decision lab</text><text x="690" y="226" text-anchor="middle" fill="#4a5b63" font-size="8">change the city, rerun</text>
+      </g>
+      <line x1="124" y1="162" x2="158" y2="168" stroke="#e8890c" stroke-width="1.3" marker-end="url(#m)"/>
+      <line x1="124" y1="216" x2="158" y2="210" stroke="#e8890c" stroke-width="1.3" marker-end="url(#m)"/>
+      <line x1="310" y1="189" x2="344" y2="189" stroke="#1f7a8c" stroke-width="1.3" marker-end="url(#a)"/>
+      <line x1="474" y1="189" x2="508" y2="189" stroke="#1f7a8c" stroke-width="1.3" marker-end="url(#a)"/>
+      <!-- frozen weights feed serve -->
+      <path d="M534,100 L534,118 L235,118 L235,138" fill="none" stroke="#1f7a8c" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#a)"/>
+      <text x="390" y="114" text-anchor="middle" fill="#1f7a8c" font-size="8.3">loaded once, read-only</text>
+    </svg>
+    <p class="cap"><b>The whole pipeline in one picture.</b> Learning happens once, offline, on the kit alone. Serving is a single
+      HTTP door: the grader and the dashboard knock on the same <i>/simulate</i>, so what a judge sees is exactly what is scored.
+      Everything downstream of the two timelines is computed from them live, never pre-rendered.</p>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>Design: weather-like by construction</h2>
+      <ul>
+        <li><b>Residual.</b> Each network predicts only the change from yesterday, so it is born as “repeat yesterday” and every
+          ounce of skill is earned on top of that baseline.</li>
+        <li><b>Causal.</b> Only 3 × 3 convolutions, no pooling, no attention: information cannot teleport. On the unseen test
+          years, 83–95 % of a shock’s day-1 effect stays inside the shocked box, then spreads outward day by day.</li>
+        <li><b>Physical.</b> Rain lives in log(1 + mm) and can never turn negative; water vapour is clipped at zero; per-channel
+          limits drawn from the training range keep even 100-day runs within the bounds of real weather.</li>
+        <li><b>Lean.</b> Three members (0.52 M, 0.52 M and 0.92 M parameters), averaged with fixed equal weights. Ten days take
+          0.1–0.15 s on a laptop CPU and 0.5 s in our copy of the organisers’ offline sandbox (limit: 5 s).</li>
+      </ul>
+      <h2 style="margin-top:2.4mm">Where it falls short</h2>
+      <ul>
+        <li><b>The horizon.</b> By day 8 its skill converges on the seasonal average: still sharp and physical, no longer ahead.</li>
+        <li><b>The extremes.</b> Above 50 mm a day it rarely fires (validation hit rate 0.03): 17 years hold too few cyclones.</li>
+        <li><b>A gentle shock.</b> A weaker Arabian Sea wind tends to fade before it travels, so it seldom leaves its region.</li>
+        <li><b>The grid.</b> A 1° cell (about 110 km) averages away a city cloudburst; the city engines scale it with a stated knob.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Keeping it honest: no drift, no blur</h2>
+      <ul>
+        <li><b>Learning from its own mistakes.</b> After one-day training, each member is fine-tuned on 4- and 8-day chains with
+          gradients flowing through the whole chain, so it learns to recover from its own errors rather than compound them.
+          A 30-day run stays finite and inside the training range on every field.</li>
+        <li><b>Refusing to blur.</b> A spatial-variance term rewards crisp maps: day-8 fields keep 60–103 % of the real spatial
+          variation, where the benchmark asks for 40 %.</li>
+        <li><b>Honest heavy rain.</b> A per-day rain factor, applied to the output only and never fed back, lifts heavy-rain hits;
+          fitted on 2018 alone or 2019 alone, it lands on the same value.</li>
+        <li><b>Discipline over luck.</b> Every choice was made on 2018–2019; the test years were opened once, after the freeze.</li>
+      </ul>
+      <h2 style="margin-top:2.4mm">The numbers</h2>
+      <table>
+        <tr><th></th><th>Validation 2018–19</th><th>Test 2020–21, once</th></tr>
+        <tr><td>Estimated forecast + dynamics points (of 70)</td><td class="strong">68.9</td><td class="strong">65.1</td></tr>
+        <tr><td>Qualification gate</td><td>Pass</td><td>Pass</td></tr>
+        <tr><td>Skill vs the better of persistence and climatology</td><td>0.140 / 0.142</td><td>0.186 / 0.127</td></tr>
+        <tr><td>Day-4 skill vs “repeat yesterday”</td><td>0.255 / 0.277</td><td>0.390 / 0.269</td></tr>
+        <tr><td>Heavy-rain (&gt; 10 mm) CSI skill</td><td>0.119 / 0.112</td><td>0.077 / 0.094</td></tr>
+        <tr><td>Training years, same scorer (no overfit)</td><td colspan="2">skill 0.225 / 0.169 · 68.5 points</td></tr>
+      </table>
+      <p class="note" style="margin-top:1mm">Pairs are event / random windows, scored with the kit’s own scoring code. A tougher
+        stress test (122 windows, 94 shock cases, 100-day runs) keeps every forecast valid; day 4 beats “repeat yesterday” in
+        99 % of windows; the repo passes the benchmark’s own scan, 15 of 15.</p>
+    </div>
+  </div>
+
+  <footer class="foot"><span>Multiverse of Monsoon · Track 2</span><span>Full design: HLD.md · every feature: FEATURES.md</span></footer>
+</section>
+
+<!-- ============================== PAGE 2 ============================== -->
+<section class="sheet">
+  <header class="top">
+    <div>
+      <p class="kicker">Page 2 of 2 · Visualisation and impact</p>
+      <h1>From a shock to a street</h1>
+    </div>
+    <div class="meta">Every map is a live call to our own /simulate<br>Screening models, not full physics, and labelled so<br>Works with no internet, from a clean clone</div>
+  </header>
+
+  <p class="lede">A forecast is only as useful as the decision it informs. The dashboard turns the twin into a place to ask
+    questions out loud, and see the answer arrive as heat, water and risk, in seconds rather than in supercomputer hours.</p>
+
+  <div class="feat">
+    <article><p class="q">“What if the Bay of Bengal were 3 °C warmer?”</p>
+      <p><b>Twin.</b> Timeline Prime and the Multiverse unfold side by side on a 3D India, with the difference map isolating the
+        shock’s own footprint. A shock can be chosen, drawn anywhere, or simply typed in plain English; a zero shock, run
+        alongside every request, proves nothing moves on its own.</p></article>
+    <article><p class="q">“Who actually feels it?”</p>
+      <p><b>Impact.</b> Heatwave days and dangerous humid heat, heavy-rain flags on the benchmark’s own 10 mm threshold, and
+        kharif crop water stress, for every Indian land cell, on both timelines, so a national nudge becomes a human consequence.</p></article>
+    <article><p class="q">“Will my street flood?”</p>
+      <p><b>City zoom.</b> The twin’s own rain over Bengaluru drives a 30 m flood and heat engine built on the city’s terrain,
+        drains and lakes: water depth, hotspots, people and buildings in water. Calibrated chance maps show how sure the twin is,
+        and one real observation can correct its starting point.</p></article>
+    <article><p class="q">“What should we build, and what should we protect?”</p>
+      <p><b>Decision lab and Risk.</b> Fill a lake, narrow a drain, add houses, trees or cool roofs, or describe the change in
+        words; the same storm then falls on today’s city and on tomorrow’s. Hospitals, schools and underpasses are ranked by flood
+        chance; smoke from crop and forest fires rides the twin’s winds to an air-quality index.</p></article>
+  </div>
+
+  <div class="case">
+    <div>
+      <h2>Impact use case: a stalled monsoon</h2>
+      <p>At the onset of a validation-year monsoon we weakened the Arabian Sea wind to 60 % of its strength, the benchmark’s own
+        “stalled monsoon” shock, and let both timelines run for ten days. The story the twin tells is coherent: less moist air
+        reaches the west coast, so rain fails there first; the drier land then heats, and inland heatwave days climb. Crops barely
+        flinch in ten days, because soils at onset are already dry and a soil-water bucket answers over weeks, not days.</p>
+      <p class="note" style="margin-top:1.2mm">Thresholds come from the training years only. Final model, reproducible with
+        <i>python -m impact.worked_example</i>.</p>
+    </div>
+    <table>
+      <tr><th>India land cells, 10 days</th><th>Prime</th><th>Stalled</th></tr>
+      <tr><td>West-coast rain, mean</td><td>15.5 mm/day</td><td class="strong">12.8 (−18 %)</td></tr>
+      <tr><td>Cell-days with rain &gt; 10 mm</td><td>796</td><td class="strong">770</td></tr>
+      <tr><td>Cell-days in a heatwave</td><td>237</td><td class="strong">267 (+30)</td></tr>
+      <tr><td>Crop water stress, day 10</td><td>0.57</td><td>0.58</td></tr>
+      <tr><td colspan="3" style="text-align:left;color:#4a5b63;padding-top:1.4mm">And in one city: a Bay of Bengal 3 °C warmer
+        (start 25 July 2019) floods more of Bengaluru, 216 → 280 ha under more than 0.3 m of water, 70 → 74 hotspots
+        (storm factor × 8). In the lab, 20 % more concrete turns a 100 mm storm’s 8,106 flooded hectares into 9,555.</td></tr>
+    </table>
+  </div>
+
+  <div class="shots">
+    <figure><img src="img/twin_map.jpg" alt="Twin: Multiverse minus Prime, rain"><figcaption><b>Twin.</b> Multiverse minus
+      Prime for rain, five days after the Bay of Bengal warmed by 3 °C: orange is wetter than Prime.</figcaption></figure>
+    <figure><img src="img/flood_map.jpg" alt="City flood: chance of water over 0.3 m"><figcaption><b>City flood.</b> A 150 mm,
+      24-hour storm on Bengaluru: the chance of water over 0.3 m, with hotspots outlined in marigold.</figcaption></figure>
+    <figure><img src="img/lab_green.jpg" alt="Decision lab: greenness after planting trees"><figcaption><b>Decision lab.</b>
+      “Plant trees in Koramangala”, typed in words: the ward turns green, and cooler.</figcaption></figure>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>Why trust it</h2>
+      <ul>
+        <li><b>Science checks</b> run on demand: a bigger shock gives a bigger answer, and neighbours matter more than strangers.</li>
+        <li><b>A validation page</b> states what was checked, on which data, and what was not; the engines were tested on a real
+          Bengaluru storm (12 of 20 reported flood sites hit, 1.5 × chance) and on CPCB smoke records.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What it will not pretend</h2>
+      <ul>
+        <li>Flood, heat, smoke and impact are fast screening models, honest about being approximations.</li>
+        <li>The city storm factor is a stated knob, not a fitted law; one-degree rain cannot see a single cloudburst.</li>
+      </ul>
+    </div>
+  </div>
+
+  <footer class="foot"><span>Multiverse of Monsoon · Track 2</span><span>serve.py at the repo root · weights in git · offline sandbox: 7 of 7 checks</span></footer>
+</section>
+</body>
+</html>
