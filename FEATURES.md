@@ -380,6 +380,7 @@ flowchart LR
 | **What the engines report** | Notes on each edit | For example the hectares changed | USP |
 | **Map shows**: Water change, Water after, Water before, Surface temperature, Greenness | Which result the map draws | Red is more than today, blue is less; an orange outline rings where the water changed | USP |
 | Saturation note under the verdict | Says why a huge storm shows little change | When more than 15,000 ha flood deeper than 0.3 m before any edit, most low ground is full in both cities (depth stops at 1 m), so the page suggests 60–120 mm over 24 h | USP |
+| Hint under **Map shows** | Says why Surface temperature or Greenness is missing | Those maps appear only when a change moves them: houses, a factory, trees, fire or a filled lake (cool roofs: temperature only); concrete and drains change water only | USP |
 
 ## 18. Smoke from fires: **USP**
 

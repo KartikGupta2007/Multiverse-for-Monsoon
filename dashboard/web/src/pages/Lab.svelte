@@ -321,6 +321,7 @@
         <span class="label">Map shows</span>
         <div class="seg">{#each Object.keys(VIEWS).filter((k) => res.maps[k]) as k}<button aria-pressed={view === k} onclick={() => (view = k)}>{VIEWS[k]}</button>{/each}</div>
         {#if view === 'flood_change' || view === 'surface_temp'}<p class="hint">Red is more than today, blue is less.</p>{/if}
+        {#if !res.maps.surface_temp || !res.maps.greenness}<p class="hint">Surface temperature and Greenness appear when a change moves them: houses, a factory, trees, fire or a filled lake (cool roofs: temperature only).</p>{/if}
         {#if res.change.outline && view.startsWith('flood')}<p class="hint"><span class="ring"></span>Where the water changed. Switch between before and after to compare.</p>{/if}
       </div>
     {/if}
