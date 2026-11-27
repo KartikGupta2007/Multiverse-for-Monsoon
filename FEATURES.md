@@ -275,8 +275,9 @@ flowchart LR
 |---|---|---|---|
 | Run bar | Shows which run this page uses | Same as on the Impact page | USP |
 | **Rain in Bengaluru's cell** chart (Prime bars, Multiverse line) | The twin's rain over Bengaluru | 3 observed days, then each forecast day, in the 1° cell (`POST /api/city/rain`) | USP |
-| **Forecast day** | Which forecast day goes to the city engines | 1 to the last forecast day | USP |
+| **Forecast day** | Which forecast day goes to the city engines | 1 to the last forecast day; opens on the wettest forecast day of the two runs | USP |
 | **Storm factor** (×1–×8) | Turns cell rain into a city storm | Multiplies the cell's rain; a rough downscaling knob, not a fitted model | USP |
+| "No flooding: … drains away" + **Try storm factor × 8** | Says why a run shows no water | Shown when neither run floods deeper than 0.3 m: the 1° cell's average rain is too light for a city storm; the button reruns at × 8 | USP |
 | **Run the Bengaluru engines** / **Run again** | Runs flood and heat for both timelines | `POST /api/city/twin`: flood (10 runs for the chance) and heat on 30 m layers; a 5-hour storm | USP |
 | Tiles: Storm rain, Flooded deeper than 0.3 m, Flood hotspots, City air temperature | Prime → Multiverse for each | From the flood and heat engines | USP |
 | **Lakes already full, Prime / Multiverse** gauges | How full the lakes are before the storm | Rain of the days before, divided by 150 mm, capped at 100 % | USP |
