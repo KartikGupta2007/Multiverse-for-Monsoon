@@ -66,6 +66,9 @@
     api('city/vectors').then((v) => { vectors = v; maps.forEach((m) => m && addCityLines(m, v)) }).catch(() => {})
     try {
       rain = await api('city/rain', body())
+      // start on the wettest forecast day: a dry day floods nothing, and the engines would look broken
+      const wet = (d: number) => Math.max(rain.prime[2 + d], rain.multi[2 + d])
+      day = Array.from({ length: rain.steps }, (_, i) => i + 1).reduce((a, d) => (wet(d) > wet(a) ? d : a), 1)
       const o = await api(`observed?date=${run.date}`)
       oval = Math.round(f32(o.fields)[och * N + 6 * 36 + 12] + CHANNELS[och].offset + 3)
     } catch (e) { rainErr = e }
@@ -109,6 +112,15 @@
             <div><dt>{l}</dt><dd><span class="p">{fmt(city.prime[key], key === 't_cell_c' ? 1 : 0)}{u}</span><span class="arrow">→</span>{fmt(city.multi[key], key === 't_cell_c' ? 1 : 0)}{u}</dd></div>
           {/each}
         </div>
+        {#if !city.prime.deep_ha && !city.multi.deep_ha}
+          <p class="empty" role="status">
+            No flooding: {fmt(city.prime.rain_mm, 0)} → {fmt(city.multi.rain_mm, 0)} mm of rain in 5 hours drains away.
+            The twin's rain is the average over a 1° cell (about 110 km); a storm over the city is several times heavier,
+            which the storm factor stands in for.
+            {#if factor < 8}<button class="btn small" onclick={() => { factor = 8; loadCity() }} disabled={busy}>Try storm factor × 8</button>{/if}
+            The Past page replays the city's wettest observed week.
+          </p>
+        {/if}
         <div class="lakes">
           <LakeGauge label="Lakes already full, Prime" value={city.prime.lake_fill} />
           <LakeGauge label="Lakes already full, Multiverse" value={city.multi.lake_fill} />
@@ -180,6 +192,8 @@
   .split { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 24px 48px; }
   .txt { display: grid; gap: 12px; align-content: start; }
   .txt p { color: var(--ink-2); }
+  .empty { background: #fff6e5; border-left: 4px solid #e8890c; padding: 8px 12px; line-height: 1.45; }
+  .empty .btn { margin-left: 6px; }
   .engine { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 24px 48px; align-items: start; }
   .controls { display: grid; gap: 16px; }
   .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); }
