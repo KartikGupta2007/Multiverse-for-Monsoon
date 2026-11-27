@@ -379,6 +379,7 @@ flowchart LR
 | Table: Area flooded deeper than 0.3 m (ha); Area with a flood chance of 50 % or more (ha); Deepest water (m); Surface temperature change where land changed (°C); and more | Today vs Changed, with the difference | From the flood, heat and greenness engines | USP |
 | **What the engines report** | Notes on each edit | For example the hectares changed | USP |
 | **Map shows**: Water change, Water after, Water before, Surface temperature, Greenness | Which result the map draws | Red is more than today, blue is less; an orange outline rings where the water changed | USP |
+| Saturation note under the verdict | Says why a huge storm shows little change | When more than 15,000 ha flood deeper than 0.3 m before any edit, most low ground is full in both cities (depth stops at 1 m), so the page suggests 60–120 mm over 24 h | USP |
 
 ## 18. Smoke from fires: **USP**
 

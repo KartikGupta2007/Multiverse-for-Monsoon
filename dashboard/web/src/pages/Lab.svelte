@@ -292,6 +292,7 @@
       <p class="verdict" role="status">
         {#if c.deeper_ha || c.shallower_ha}
           Water is deeper on <b>{fmt(c.deeper_ha)} ha</b> and shallower on <b>{fmt(c.shallower_ha)} ha</b> than in today's city. The orange line on the map marks where.
+          {#if (res.table.find((r: any) => r.metric?.startsWith('Area flooded'))?.before ?? 0) > 15000}At {rain} mm most low ground floods in both cities (water depth stops at 1 m), so a change shows only at the edges; it is clearest at 60–120 mm over 24 h.{/if}
         {:else if items.length || roof}
           The water is the same in both cities. At {rain} mm the low ground fills either way, or the change sits where no water collects. Try less rain or a bigger change.
         {:else}
