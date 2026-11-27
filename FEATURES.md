@@ -472,6 +472,8 @@ flowchart LR
 
 | Control or readout | What it does | How it works | PS or USP |
 |---|---|---|---|
+| **What holds up** (7 tiles) | The checked facts to tell a judge first | 65.1/70 on unseen test years; beats both baselines; 83–95 % of a shock's day-1 effect at the shock; 0.5 s per 10-day run offline; no overfit (train 0.169, val 0.142, test 0.127); 122/122 valid in the stress test; repo scan 15/15. From FINAL_TEST, FINAL_VAL, eval/stress.py and the sandbox test | USP |
+| **Data used, strictly** | What each part learned from or reads | The twin: the kit file only (train 2005–2017, choices 2018–2019, test 2020–2021 once, nothing from 2022 on). Impact: training-year thresholds. Bengaluru maps: static layers. Engine checks: 2022–24 events, never reaching the twin | USP |
 | The twin's forecast table | Validation vs test numbers | Points, gate, skill, heavy-rain skill, day-4 skill, points by part, run time | USP |
 | Known weak spots | What the model gets wrong | From the validation report | USP |
 | The city engines cards | How flood, smoke and heat were checked | Where, result, how it was scored, limits | USP |

@@ -37,6 +37,22 @@
       caveat: 'The heat engine uses these fitted coefficients (decision D24 allows data outside the kit window in the city engines, labelled). The sealed-ground term is set to 0 because no daytime fit supported it, and albedo keeps a literature value (there is no measured albedo layer).',
     },
   ]
+  // What holds up: every number is from team/FINAL_TEST.md, team/FINAL_VAL.md, eval/stress.py or tools/sandbox_test.sh
+  const headline: [string, string, string][] = [
+    ['65.1 / 70', 'Estimated forecast and dynamics points on the never-seen test years', 'Scored once after the freeze with the benchmark’s own scoring code; 68.9 on validation. Qualification gate: pass.'],
+    ['Beats both', '“Repeat yesterday” and climatology, on unseen years', 'Skill 0.186 (event) and 0.127 (random windows) against the better of the two; at day 4, 0.39 and 0.27 against repeat-yesterday.'],
+    ['83–95 %', 'Of a shock’s day-1 effect stays at the shock', 'Then it spreads outward day by day; a zero shock gives a bit-identical forecast in every window tested (47 of 47).'],
+    ['0.5 s', 'For a 10-day forecast in the offline sandbox', 'Limit 5 s; no network, 4 CPUs, 6 GB: ready in 1.5 s, about 210 MB of memory. 0.1–0.15 s on a laptop.'],
+    ['No overfit', 'Seen and unseen years score alike', 'Skill on random windows: 0.169 training, 0.142 validation, 0.127 test; the later years are no worse than the early ones (0.171 vs 0.177).'],
+    ['122 / 122', 'Valid forecasts in our stress test', 'Five windows per event type plus 100 random; day 4 beats repeat-yesterday in 99 % of them; 100-day runs stay physical.'],
+    ['15 / 15', 'On the benchmark’s own repo scan', 'Runs offline, calls no weather service, no hardcoded dates, no data archives, real training code, weights in the repo.'],
+  ]
+  const data: [string, string][] = [
+    ['The twin (what the benchmark scores)', 'Only the kit file, india_climate_train.nc. Training 2005–2017, every choice on 2018–2019, test 2020–2021 scored once. Nothing from 2022 onward and no outside weather data; normalisation, thresholds and climatology come from the training years only.'],
+    ['Impact pages', 'Thresholds from the training years only (heat percentiles, soil water), shipped in impact/params.npz.'],
+    ['Bengaluru maps (static, not weather)', 'Elevation (Copernicus GLO-30), land cover (ESA WorldCover 2021), population (WorldPop 2020), drains and lakes (OpenStreetMap, BBMP), the BBMP ward map.'],
+    ['Checks of the city engines (below)', 'Real events from 2022–2024 and MODIS surface temperature for 2023–24, used only to test and tune the flood, smoke and heat engines. None of it ever reaches the twin.'],
+  ]
 </script>
 
 <main class="page">
@@ -44,6 +60,26 @@
     <h1>Validation</h1>
     <p class="lead">How far each part of this dashboard was checked, on what data and when. The twin is scored with the benchmark’s own scoring code; the city engines were checked on real events earlier in this hackathon, in the India Climate Twin. These are reports of checks, not live output.</p>
   </header>
+
+  <section class="head">
+    <div class="txt">
+      <h2>What holds up</h2>
+      <p>The checked facts, in one place. Each one comes from a run anyone can repeat with the commands in the README.</p>
+    </div>
+    <div class="tiles">
+      {#each headline as [big, what, how]}
+        <article><p class="big">{big}</p><p class="what">{what}</p><p class="how">{how}</p></article>
+      {/each}
+    </div>
+  </section>
+
+  <section>
+    <div class="txt">
+      <h2>Data used, strictly</h2>
+      <p>What each part of this dashboard learned from or reads. The forecast model never sees anything outside the kit.</p>
+    </div>
+    <dl class="data">{#each data as [k, v]}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+  </section>
 
   <section>
     <div class="txt">
@@ -110,6 +146,14 @@
   .pts li { position: relative; padding-left: 22px; line-height: 1.45; color: var(--ink-2); }
   .pts li::before { content: ''; position: absolute; left: 0; top: .62em; width: 8px; height: 8px; background: var(--marigold); }
   .pts b { color: var(--ink); font-weight: 620; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+  .tiles article { background: #fff; padding: 18px 20px; display: grid; gap: 6px; align-content: start; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .big { font-size: 1.9rem; font-weight: 700; color: var(--ink); line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .what { font-weight: 600; color: var(--ink); line-height: 1.35; }
+  .how { color: var(--ink-2); font-size: .95rem; line-height: 1.42; }
+  .data { display: grid; grid-template-columns: 16rem 1fr; gap: 12px 24px; line-height: 1.45; max-width: 100ch; }
+  .data dt { font-weight: 620; color: var(--ink); }
+  .data dd { color: var(--ink-2); }
   .cards { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
   article { background: #fff; padding: 20px 22px; display: grid; gap: 8px; }
   article h3 { margin: 0; font-size: 1.5rem; }
