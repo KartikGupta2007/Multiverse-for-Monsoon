@@ -218,6 +218,18 @@
       }
     } catch (e) { err = e } finally { busy = false }
   }
+  // surface temperature and greenness change only on the land that was edited, often a few hectares: zoom there
+  function landBounds(): [[number, number], [number, number]] | null {
+    const pts = items.flatMap((i) => (i.edit.type === 'narrow_drain' || i.edit.type === 'widen_drain' ? [] : (i.ring ?? [])))
+    if (!pts.length) return null
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1])
+    return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]]
+  }
+  function chooseView(k: string) {
+    view = k
+    const b = k === 'surface_temp' || k === 'greenness' ? landBounds() : null
+    if (map && b) map.fitBounds(b, { padding: 140, maxZoom: 16.5, duration: 900 })
+  }
   function show() { if (!map || !res) return; for (const k of Object.keys(res.maps)) setImage(map, k, k === view ? res.maps[k] : null, 0.85) }
   $effect(() => { view; show() })
 
@@ -319,8 +331,9 @@
     {#if res && Object.keys(res.maps).length}
       <div class="over views">
         <span class="label">Map shows</span>
-        <div class="seg">{#each Object.keys(VIEWS).filter((k) => res.maps[k]) as k}<button aria-pressed={view === k} onclick={() => (view = k)}>{VIEWS[k]}</button>{/each}</div>
+        <div class="seg">{#each Object.keys(VIEWS).filter((k) => res.maps[k]) as k}<button aria-pressed={view === k} onclick={() => chooseView(k)}>{VIEWS[k]}</button>{/each}</div>
         {#if view === 'flood_change' || view === 'surface_temp'}<p class="hint">Red is more than today, blue is less.</p>{/if}
+        {#if view === 'surface_temp' || view === 'greenness'}<p class="hint">Only the land you changed moves (drains change water only); the map zooms to it.</p>{/if}
         {#if !res.maps.surface_temp || !res.maps.greenness}<p class="hint">Surface temperature and Greenness appear when a change moves them: houses, a factory, trees, fire or a filled lake (cool roofs: temperature only).</p>{/if}
         {#if res.change.outline && view.startsWith('flood')}<p class="hint"><span class="ring"></span>Where the water changed. Switch between before and after to compare.</p>{/if}
       </div>
