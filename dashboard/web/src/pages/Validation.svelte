@@ -2,14 +2,13 @@
   // Static report of checks, not model output: the numbers come from team/FINAL_VAL.md, team/FINAL_TEST.md and the
   // engine checks in the India Climate Twin's VALIDATION.md. Each says what it was scored on and when.
   const twin: [string, string, string][] = [
-    ['Estimated benchmark points (forecast and dynamics, of 70)', '68.9', '65.1'],
-    ['Qualification gate: valid output, beat “repeat yesterday” at day 4, local shocks', 'Pass', 'Pass'],
+    ['Basic checks: valid output, beat “repeat yesterday” at day 4, local shocks', 'Pass', 'Pass'],
     ['Skill against the better of persistence and climatology, event windows', '0.140', '0.186'],
     ['Same, 20 random windows', '0.142', '0.127'],
     ['Heavy-rain (over 10 mm/day) CSI skill, event / random windows', '0.119 / 0.112', '0.077 / 0.094'],
     ['Day-4 skill against “repeat yesterday”, event / random windows', '0.255 / 0.277', '0.390 / 0.269'],
-    ['Points by part: error, heavy rain, sharpness, shocks', '30 · 15 · 10 · 13.9', '30 · 11.6 · 10 · 13.5'],
-    ['Median time for a 10-day run (benchmark limit 5 s)', '0.099 s', '0.145 s'],
+    ['Rain over 10 mm/day caught (POD), event / random windows', '0.70 / 0.65', '0.74 / 0.61'],
+    ['Median time for a 10-day run (target under 5 s)', '0.099 s', '0.145 s'],
   ]
   const weak = [
     ['Extreme rain is under-forecast.', 'Above 50 mm/day the model rarely fires (validation POD 0.03).'],
@@ -34,21 +33,21 @@
       name: 'Heat', where: 'Bengaluru, NASA MODIS land-surface temperature, March to May 2023 and 2024',
       result: 'Vegetation cools: −9.3 °C per unit of NDVI (the literature value is about −10); water is 3–4 °C cooler than built ground.',
       how: 'A fit of land-surface temperature on vegetation, sealed ground and water, then a spatial hold-out (fit one half of the city, score the other): R² 0.05 and 0.28, which is weak.',
-      caveat: 'The heat engine uses these fitted coefficients (decision D24 allows data outside the kit window in the city engines, labelled). The sealed-ground term is set to 0 because no daytime fit supported it, and albedo keeps a literature value (there is no measured albedo layer).',
+      caveat: 'The heat engine uses these fitted coefficients (the city engines may use data outside the 2005–2021 weather window, labelled as such). The sealed-ground term is set to 0 because no daytime fit supported it, and albedo keeps a literature value (there is no measured albedo layer).',
     },
   ]
   // What holds up: every number is from team/FINAL_TEST.md, team/FINAL_VAL.md, eval/stress.py or tools/sandbox_test.sh
   const headline: [string, string, string][] = [
-    ['65.1 / 70', 'Estimated forecast and dynamics points on the never-seen test years', 'Scored once after the freeze with the benchmark’s own scoring code; 68.9 on validation. Qualification gate: pass.'],
+    ['0.76 °C', 'Typical day-1 temperature error on unseen years', 'Root-mean-square error on random windows in the test years 2020–2021; 1.4 °C at day 4 and 1.7 °C at day 8. Day-1 errors are about 30 % smaller than repeating yesterday.'],
     ['Beats both', '“Repeat yesterday” and climatology, on unseen years', 'Skill 0.186 (event) and 0.127 (random windows) against the better of the two; at day 4, 0.39 and 0.27 against repeat-yesterday.'],
     ['83–95 %', 'Of a shock’s day-1 effect stays at the shock', 'Then it spreads outward day by day; a zero shock gives a bit-identical forecast in every window tested (47 of 47).'],
     ['0.5 s', 'For a 10-day forecast in the offline sandbox', 'Limit 5 s; no network, 4 CPUs, 6 GB: ready in 1.5 s, about 210 MB of memory. 0.1–0.15 s on a laptop.'],
     ['No overfit', 'Seen and unseen years score alike', 'Skill on random windows: 0.169 training, 0.142 validation, 0.127 test; the later years are no worse than the early ones (0.171 vs 0.177).'],
     ['122 / 122', 'Valid forecasts in our stress test', 'Five windows per event type plus 100 random; day 4 beats repeat-yesterday in 99 % of them; 100-day runs stay physical.'],
-    ['15 / 15', 'On the benchmark’s own repo scan', 'Runs offline, calls no weather service, no hardcoded dates, no data archives, real training code, weights in the repo.'],
+    ['Offline', 'Runs with no internet', 'Calls no weather service, no hardcoded dates, no data archives; the training code and the weights are in the repo.'],
   ]
   const data: [string, string][] = [
-    ['The twin (what the benchmark scores)', 'Only the kit file, india_climate_train.nc. Training 2005–2017, every choice on 2018–2019, test 2020–2021 scored once. Nothing from 2022 onward and no outside weather data; normalisation, thresholds and climatology come from the training years only.'],
+    ['The twin (the forecast model)', 'Only the weather dataset, india_climate_train.nc. Training 2005–2017, every choice on 2018–2019, test 2020–2021 scored once. Nothing from 2022 onward and no outside weather data; normalisation, thresholds and climatology come from the training years only.'],
     ['Impact pages', 'Thresholds from the training years only (heat percentiles, soil water), shipped in impact/params.npz.'],
     ['Bengaluru maps (static, not weather)', 'Elevation (Copernicus GLO-30), land cover (ESA WorldCover 2021), population (WorldPop 2020), drains and lakes (OpenStreetMap, BBMP), the BBMP ward map.'],
     ['Checks of the city engines (below)', 'Real events from 2022–2024 and MODIS surface temperature for 2023–24, used only to test and tune the flood, smoke and heat engines. None of it ever reaches the twin.'],
@@ -58,7 +57,7 @@
 <main class="page">
   <header>
     <h1>Validation</h1>
-    <p class="lead">How far each part of this dashboard was checked, on what data and when. The twin is scored with the benchmark’s own scoring code; the city engines were checked on real events earlier in this hackathon, in the India Climate Twin. These are reports of checks, not live output.</p>
+    <p class="lead">How far each part of this dashboard was checked, on what data and when. The twin is scored with standard forecast metrics; the city engines were checked on real events earlier, in our India Climate Twin project. These are reports of checks, not live output.</p>
   </header>
 
   <section class="head">
@@ -76,7 +75,7 @@
   <section>
     <div class="txt">
       <h2>Data used, strictly</h2>
-      <p>What each part of this dashboard learned from or reads. The forecast model never sees anything outside the kit.</p>
+      <p>What each part of this dashboard learned from or reads. The forecast model never sees anything outside its weather dataset.</p>
     </div>
     <dl class="data">{#each data as [k, v]}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
   </section>
@@ -85,7 +84,7 @@
     <div class="txt">
       <h2>The twin’s forecast</h2>
       <p>Choices were made on the validation years only. The test years were scored once, after the model was frozen; nothing changed after that run.</p>
-      <p class="hint">Five rule-picked event windows (onset, heavy rain, heatwave, cyclone, winter disturbance) and 20 random windows per period; each window is 3 observed days and a 10-day forecast. Points are our estimate with the benchmark kit’s scoring code.</p>
+      <p class="hint">Five rule-picked event windows (onset, heavy rain, heatwave, cyclone, winter disturbance) and 20 random windows per period; each window is 3 observed days and a 10-day forecast. Skill above 0 means the forecast beats the reference.</p>
     </div>
     <div>
       <table>
@@ -100,7 +99,7 @@
   <section>
     <div class="txt">
       <h2>The city engines</h2>
-      <p>Earlier checks of the flood, smoke and heat engines that City zoom, Flood, Lab, Smoke and Risk run on. The events fall outside the kit’s 2005–2021 window; they are cited only as checks of the engines, never used to train or tune the twin.</p>
+      <p>Earlier checks of the flood, smoke and heat engines that City zoom, Flood, Lab, Smoke and Risk run on. The events fall outside the dataset’s 2005–2021 window; they are cited only as checks of the engines, never used to train or tune the twin.</p>
     </div>
     <div class="cards">
       {#each engines as e}

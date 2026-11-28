@@ -10,7 +10,7 @@
   import { api, fmt, longDate } from '../lib/api'
   import { setImage, addCityLines } from '../lib/maplayers'
 
-  // A replay chosen by rule, never by date: the 7 wettest days in Bengaluru's 1° cell in the kit data (2005–2021).
+  // A replay chosen by rule, never by date: the 7 wettest days in Bengaluru's 1° cell in the weather data (2005–2021).
   let res = $state<any>(null), err = $state<unknown>(null), busy = $state(false), factor = $state(1)
   let map: MLMap | undefined
   async function load() {
@@ -31,7 +31,7 @@
   <header class="head" style="background-image:url('photos/blrflood4.webp')">
     <div class="in">
       <h1>Past</h1>
-      <p>A real week from the kit data, run again through the Bengaluru flood engine. The week is picked by rule: the wettest seven days in Bengaluru's one-degree cell from 2005 to 2021.</p>
+      <p>A real week from the weather data, run again through the Bengaluru flood engine. The week is picked by rule: the wettest seven days in Bengaluru's one-degree cell from 2005 to 2021.</p>
     </div>
   </header>
 
@@ -56,7 +56,7 @@
     </div>
     <div class="fig">
       {#if res}
-        <Chart x={res.time} xfmt={short} unit="mm" height={220} series={[{ name: 'Rain in the cell, observed (kit data)', values: res.rain, color: '#1b62a5', kind: 'bar' }]} />
+        <Chart x={res.time} xfmt={short} unit="mm" height={220} series={[{ name: 'Rain in the cell, observed (weather data)', values: res.rain, color: '#1b62a5', kind: 'bar' }]} />
       {/if}
       <div class="box"><CityMap onready={ready} pitch={30} zoom={10.4} /></div>
       <p class="hint">Water depth on the wettest day. Screening model on 30 m terrain, drains and lakes.</p>

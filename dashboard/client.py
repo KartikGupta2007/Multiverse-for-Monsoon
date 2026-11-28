@@ -1,6 +1,6 @@
 """The dashboard's only link to the model: HTTP POST to serve.py (team/CONTRACT.md sections 4 and 5).
 
-Route isolation (D11): this is the only dashboard file that names the model route. It imports only the standard
+Route isolation: this is the only dashboard file that names the model route. It imports only the standard
 library, requests and numpy, never a local module, plotting code, impact/ or bridge/.
 """
 

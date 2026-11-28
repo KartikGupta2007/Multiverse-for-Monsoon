@@ -59,7 +59,7 @@ def lat_w(h: int) -> torch.Tensor:
 
 
 def _to_model_inplace(norm: Norm, x: np.ndarray) -> np.ndarray:
-    """Norm.to_model on an array we own: the same float32 operations, no extra copies (Data Claude, #58)."""
+    """Norm.to_model on an array we own: the same float32 operations, no extra copies."""
     x[..., TP, :, :] = np.log1p(np.maximum(x[..., TP, :, :], 0.0))
     x -= norm.mean[:, None, None]
     x /= norm.std[:, None, None]

@@ -1,7 +1,7 @@
 """Extensions that work on the twin's own grid: self-correction (OI) and chance maps (initial-condition ensemble).
 
 Dashboard side only (team/CONTRACT.md 'bridge/'). Never imported by serve.py or monsoon/.
-The OI formula mirrors twin.national.assimilate.oi_points from our India Climate Twin (same hackathon).
+The OI formula mirrors twin.national.assimilate.oi_points from our earlier India Climate Twin.
 """
 
 from pathlib import Path
@@ -120,7 +120,7 @@ def ensemble(
     return {"members": mem, "mean": mem.mean(0), "spread": mem.std(0), "chance": chance, "chance_raw": raw}
 
 
-POPULATION = Path(__file__).resolve().parent.parent / "extras" / "population_1deg.npz"  # Data Claude, issue #40
+POPULATION = Path(__file__).resolve().parent.parent / "extras" / "population_1deg.npz"
 
 
 def people_expected(chance: np.ndarray, people: np.ndarray | None = None) -> np.ndarray:

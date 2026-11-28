@@ -1,8 +1,8 @@
 """Autoregressive residual CNN: 3 days in, the next day out, applied repeatedly (team/CONTRACT.md section 3).
 
-Design choices (each one answers a scoring rule in team/PS.md):
+Design choices:
 - Residual: predicts the change from the last day, so a do-nothing model is persistence and a warmer climate
-  (2023-24) shifts levels without confusing the model.
+  (later years) shifts levels without confusing the model.
 - Only 3x3 convolutions, no pooling: one step can move information at most `depth` cells (1 cell = 1 degree), so a
   shock stays near its box on day 1 and spreads outward day by day (causality, no teleporting).
 - Rain is modelled as log1p(mm/day), normalised; the output is clipped at 0 mm after the inverse transform.
@@ -43,7 +43,7 @@ class Norm:
         s = torch.as_tensor(self.std, device=z.device)[:, None, None]
         x = z * s + m
         tp = torch.expm1(x[..., TP : TP + 1, :, :]).clamp_min(0.0)
-        tcwv = x[..., TCWV : TCWV + 1, :, :].clamp_min(0.0)  # water vapour cannot be negative (issue #57)
+        tcwv = x[..., TCWV : TCWV + 1, :, :].clamp_min(0.0)  # water vapour cannot be negative
         return torch.cat([x[..., :TP, :, :], tp, x[..., TP + 1 : TCWV, :, :], tcwv], dim=-3)
 
 

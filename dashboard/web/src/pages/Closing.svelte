@@ -10,7 +10,7 @@
     { k: 'risk', name: 'Risk', text: 'Hospitals, schools, underpasses and substations ranked by flood chance, with the first action.', photo: 'aerial', pos: '50% 70%' },
   ]
   const sources = [
-    ['Weather', 'The hackathon kit: daily temperature, rain, wind, pressure and water vapour, 2005–2021, 1° grid'],
+    ['Weather', 'india_climate_train.nc: daily temperature, rain, wind, pressure and water vapour, 2005–2021, 1° grid'],
     ['Population', 'WorldPop, per 1° cell'],
     ['Terrain', 'SRTM, GMTED2010 and ETOPO1; Copernicus DEM for Bengaluru'],
     ['Vegetation and satellite views', 'NASA GIBS: MODIS NDVI, Blue Marble, VIIRS'],
@@ -18,14 +18,14 @@
     ['National outline', 'Survey of India, through DataMeet'],
   ]
   const limits = [
-    ['Screening models.', 'The twin is a small neural network on a 1° grid, trained only on the kit\'s 2005–2017 data. It shows direction and spread, not station forecasts.'],
+    ['Screening models.', 'The twin is a small neural network on a 1° grid, trained only on 2005–2017 data. It shows direction and spread, not station forecasts.'],
     ['Simple engines.', 'The flood engine is not a 2-D hydraulic model, the smoke engine is not WRF-Chem, and heat change comes from land cover alone.'],
     ['Rain stays as forecast.', 'A lake, a building or a drain does not change rainfall here. It changes where the water goes, how hot the surface gets and how green the ground is.'],
     ['Smoke is added PM2.5.', 'Smoke maps show PM2.5 from the fires in the run, not total air quality.'],
     ['Nothing invented.', 'No AI service writes anything on these pages. A panel without data says so instead of drawing something.'],
   ]
   const attributions = [
-    'Weather: the hackathon kit (yug-monsoon-kit), 2005–2021',
+    'Weather: the yug-monsoon-kit dataset (india_climate_train.nc), 2005–2021',
     'Satellite imagery: NASA EOSDIS GIBS',
     'Terrain: Copernicus DEM © DLR and Airbus',
     'Land cover: ESA WorldCover 2021',

@@ -11,7 +11,7 @@
   import Missing from '../ui/Missing.svelte'
   import Chart from '../ui/Chart.svelte'
 
-  // Observed fields from the kit data (2005–2021), on the same 1° grid and in the same colours as the twin's maps.
+  // Observed fields from the weather data (2005–2021), on the same 1° grid and in the same colours as the twin's maps.
   let canvas: HTMLCanvasElement
   let scene: IndiaScene | undefined
   let k = $state(1)
@@ -84,7 +84,7 @@
   <aside class="side">
     <div>
       <h1>Observed</h1>
-      <p class="lead">What actually happened: the kit's daily fields for any day from 2005 to 2021, on the same grid and in the same colours as the twin. Drag to turn the map, scroll to zoom, select a cell for its last week.</p>
+      <p class="lead">What actually happened: the observed daily fields for any day from 2005 to 2021, on the same grid and in the same colours as the twin. Drag to turn the map, scroll to zoom, select a cell for its last week.</p>
     </div>
     <p class="tag">Observed data, not a forecast</p>
     <div class="stack">

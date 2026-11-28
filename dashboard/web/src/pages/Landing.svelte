@@ -13,7 +13,7 @@
   gsap.registerPlugin(ScrollTrigger)
 
   type LayerKey = 'relief' | 'rain' | 'tmax' | 'tmin' | 'cloud'
-  // Days chosen by rule from the kit data (eval.windows), written by dashboard/bake/map.py into fields.json
+  // Days chosen by rule from the weather data (eval.windows), written by dashboard/bake/map.py into fields.json
   let LAYERS = $state<{ key: LayerKey; name: string; note: string }[]>([
     { key: 'relief', name: 'Terrain', note: 'Elevation and vegetation' },
     { key: 'rain', name: 'Heavy rain day', note: '' },
@@ -252,7 +252,7 @@
       <div class="pin">
         <div class="panel">
           <h2>The {monsoon.date ? monsoon.date.slice(0, 4) : ''} monsoon, five days at a time</h2>
-          <p>The wettest monsoon in the training years, from the kit data. Column height is rainfall in that cell. Ground colour is satellite vegetation, moving from May to September.</p>
+          <p>The wettest monsoon in the training years, from the weather data. Column height is rainfall in that cell. Ground colour is satellite vegetation, moving from May to September.</p>
           <dl class="read">
             <div><dt>Five days from</dt><dd>{monsoon.date ? longDate(monsoon.date) : ''}</dd></div>
             <div><dt>Average rain over India since 1 May</dt><dd>{fmt(monsoon.total)} mm</dd></div>

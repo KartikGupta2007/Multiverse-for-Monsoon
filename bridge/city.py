@@ -1,11 +1,11 @@
-"""India -> street: the twin's own rollout drives the India Climate Twin engines (same hackathon, decision D4-D6).
+"""India -> street: the twin's own rollout drives the India Climate Twin engines (our earlier project).
 
 - city_flood: rain in the twin's Bengaluru cell -> 30 m flood depth, flood chance, people and buildings exposed.
 - city_heat:  the twin's air temperature at the city cell + the city's land-cover heat pattern -> 30 m map.
 - smoke:      fires (lat, lon, hectares, fuel) carried by the twin's own 10 m winds -> PM2.5 and CPCB AQI.
-Dashboard side only. Never reachable from serve.py or any file that contains the simulate route (D11).
-The engines are vendored in bridge/engines (D12). Static city layers (DEM, drains, buildings, population) come
-from data/city/processed/blr_layers (shipped in git, D26) or MONSOON_CITY_DATA.
+Dashboard side only. Never reachable from serve.py or any file that contains the simulate route.
+The engines are vendored in bridge/engines. Static city layers (DEM, drains, buildings, population) come
+from data/city/processed/blr_layers (shipped in git) or MONSOON_CITY_DATA.
 """
 
 import threading

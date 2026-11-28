@@ -1,7 +1,7 @@
 """Region masks and shocks on the 32 x 36 grid. numpy only, runtime-safe (team/CONTRACT.md section 3).
 
 Grid: cell centres lat 6.5..37.5 (south to north), lon 65.5..100.5 (west to east), 1 degree.
-Boxes are (lat_min, lat_max, lon_min, lon_max) on cell centres, inclusive, as in the kit's contract.box_mask.
+Boxes are (lat_min, lat_max, lon_min, lon_max) on cell centres, inclusive, as in monsoon_r1 contract.box_mask.
 """
 
 from functools import lru_cache
@@ -11,7 +11,7 @@ import numpy as np
 
 from monsoon.grid import CHANNELS, LAT, LON  # noqa: F401  (re-exported: callers use regions.LAT / regions.CHANNELS)
 
-# The two grader shock boxes, copied from the kit (monsoon_r1/contract.py). Every cell, land included.
+# The two standard shock boxes, copied from monsoon_r1/contract.py. Every cell, land included.
 BOX_BAY_OF_BENGAL = (8.0, 20.0, 82.0, 94.0)
 BOX_ARABIAN_SEA = (8.0, 20.0, 65.0, 75.0)
 
@@ -68,8 +68,8 @@ REGIONS = (
     "south_peninsula",
 )
 
-# Moisture rise per kelvin of warming. Clausius-Clapeyron gives about 7 %/K at fixed relative humidity; the grader's
-# warm_ocean shock uses +15 % at +3 K (5 %/K), and we match the grader.
+# Moisture rise per kelvin of warming. Clausius-Clapeyron gives about 7 %/K at fixed relative humidity; the standard
+# warm_ocean shock uses +15 % at +3 K (5 %/K), and we match it.
 TCWV_PER_K = 0.05
 
 
@@ -81,7 +81,7 @@ def shock(spec: dict, state: np.ndarray) -> np.ndarray:
     {"name": "zero"}                          all zeros
     {"name": "custom", "channel": "t2m", "lat": 20.0, "lon": 88.0, "radius_deg": 3.0, "amplitude": 2.0}
         amplitude (physical units) inside radius_deg, Gaussian edge outside it (sigma = radius_deg / 2)
-    The defaults (dK 3.0, factor 0.6) are exactly the grader's warm_ocean and monsoon_stall shocks.
+    The defaults (dK 3.0, factor 0.6) are exactly the standard warm_ocean and monsoon_stall shocks.
     """
     state = np.asarray(state, np.float32)
     d = np.zeros((len(CHANNELS),) + state.shape[1:], np.float32)

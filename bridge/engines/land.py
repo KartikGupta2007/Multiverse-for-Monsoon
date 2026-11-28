@@ -89,7 +89,7 @@ DRAIN_DEFAULT = {
     "tertiary": (2.5, 1.2, 1.2),
 }
 SWD_KML = "opencity_storm_drains_blr_2022.kml"
-WARDS_KML = "opencity_wards_blr_2022.kml"  # BBMP ward map, 243 wards (OpenCity, public domain); ships in git (D26)
+WARDS_KML = "opencity_wards_blr_2022.kml"  # BBMP ward map, 243 wards (OpenCity, public domain); ships in git
 LAKE_STORAGE_DEPTH_M = 1.5  # rough: free storage above normal water level
 ENCROACH_DRAIN_FRAC = 0.5  # rough: a building across a drain blocks half its width
 
@@ -236,7 +236,7 @@ def build_city(city: str = "blr"):
         "ndvi_source": "class_default",
         "albedo_source": "class_default",
     }
-    # D14: the earlier twin's MODIS NDVI file is a 2023-24 median (inside the hidden test window), so it is never
+    # The earlier twin's MODIS NDVI file is a 2023-24 median (after the 2005-2021 weather data), so it is never
     # read here; NDVI comes from the land-cover class defaults instead.
 
     osm = config.need(config.RAW / "osm" / f"osm_{city}.gpkg", "Run scripts/download_osm.py (DATA_SOURCES.md §3).")

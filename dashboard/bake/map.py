@@ -1,8 +1,8 @@
 """Bake the 3D map textures for dashboard/web from public sources (no account). Cache: data/web/.
 
 Terrain: AWS terrarium tiles (SRTM, GMTED2010, ETOPO1). Colour: NASA Blue Marble tinted by MODIS NDVI for May and
-September of the kit's last year. Clouds: VIIRS true colour on the test years' rule-picked cyclone day. Boundary:
-Survey of India outline via DataMeet (CC BY 4.0). Weather fields: the kit file only (2005-2021, D14), days by rule.
+September of the data's last year. Clouds: VIIRS true colour on the test years' rule-picked cyclone day. Boundary:
+Survey of India outline via DataMeet (CC BY 4.0). Weather fields: the dataset file only (2005-2021), days by rule.
 Usage, from the repo root:  .venv/bin/python -m dashboard.bake.map
 """
 
@@ -165,7 +165,7 @@ def bake_colour():
                 (4500, "#085566"),
             ],
         )
-        year = int(split_arrays("test")[1][-1].year)  # the kit's last year, never a typed date
+        year = int(split_arrays("test")[1][-1].year)  # the data's last year, never a typed date
         for month, tag in ((f"{year}-05-01", "may"), (f"{year}-09-01", "sep")):
             nd = gibs("MODIS_Terra_L3_NDVI_Monthly", f"ndvi_{month}.png", W, H, month, "image/png")
             g = greenness(nd)
