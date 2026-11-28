@@ -15,7 +15,7 @@ export interface SceneState {
   pos: THREE.Vector3; look: THREE.Vector3; shift: number
   season: number; cloud: number; bank: number; white: number
   drape: number; columns: number; mix: number; smoke: number; lines: number; states: number
-  /** 0: the field drapes India only; 1: the whole kit grid, sea included (the twin's shocks sit over the sea) */
+  /** 0: the field drapes India only; 1: the whole data grid, sea included (the twin's shocks sit over the sea) */
   sea: number
   /** falling-rain layer opacity, 0..1 (setRain / setCityRain choose where it falls) */
   rain: number

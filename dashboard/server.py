@@ -1,13 +1,13 @@
-"""Dashboard backend: the JSON API behind the Svelte site, plus the built site itself (D18).
+"""Dashboard backend: the JSON API behind the Svelte site, plus the built site itself.
 
 Run from the repo root:  .venv/bin/uvicorn dashboard.server:app --port 8600     (model server: serve.py on :8000)
 Build the site once:   cd dashboard/web && npm ci && npm run build
 
-- The model is reached only through dashboard/client.py (D11); this file never names the model route.
-- City engines come from bridge/ (D5, D12). Weather data only from the kit file, 2005-2021 (D14). No LLM (D18).
+- The model is reached only through dashboard/client.py; this file never names the model route.
+- City engines come from bridge/. Weather data only from the dataset file, 2005-2021. No LLM.
 - Missing data answers 424 with a short public note; paths, URLs and commands stay in the server log.
   Nothing is invented.
-- At startup a background thread pre-loads the kit, the city layers and the default flood run (about 15 s).
+- At startup a background thread pre-loads the weather data, the city layers and the default flood run (about 15 s).
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def public_note(e: Exception) -> str:
     s = str(e)
     if "blr" in s or "city" in s.lower():
         return "The Bengaluru city layers are not installed on this server."
-    if "Kit data" in s or "india_climate_train" in s:
+    if "Weather data" in s or "india_climate_train" in s:
         return "The weather data is not installed on this server."
     if isinstance(e, ModuleNotFoundError):
         return "A component this page needs is not installed on this server."
@@ -145,13 +145,13 @@ def features(gdf, cols, simplify=0.00005) -> dict:
     return json.loads(g[~g.geometry.is_empty & g.geometry.notna()].to_json())
 
 
-# ---------------------------------------------------------------- kit data (2005-2021 only, D14)
+# ---------------------------------------------------------------- weather data (2005-2021 only)
 @lru_cache(1)
 def kit():
     """(arr float32 [T, 6, 32, 36], times, lat, lon, lsm)."""
     if not config.DATA_PATH.exists():
         raise FileNotFoundError(
-            f"Kit data not found at {config.DATA_PATH}. Download it (team/DATA_REPORT.md section 1) "
+            f"Weather data not found at {config.DATA_PATH}. Download it (team/DATA_REPORT.md section 1) "
             "or set MONSOON_DATA."
         )
     ds = data.load(config.DATA_PATH)
@@ -168,7 +168,7 @@ def index_of(date: str) -> int:
     arr, times, *_ = kit()
     i = times.get_indexer([pd.Timestamp(date)])[0]
     if i < 0:
-        raise ValueError(f"{date} is not in the kit data ({times[0].date()} to {times[-1].date()})")
+        raise ValueError(f"{date} is not in the weather data ({times[0].date()} to {times[-1].date()})")
     return int(i)
 
 
@@ -302,7 +302,7 @@ def status():
         "model": h,
         "checks": [
             {"name": "Model server", "detail": h["model_name"] if h else "not answering", "ready": bool(h)},
-            {"name": "Kit data", "detail": "india_climate_train.nc, 2005–2021", "ready": config.DATA_PATH.exists()},
+            {"name": "Weather data", "detail": "india_climate_train.nc, 2005–2021", "ready": config.DATA_PATH.exists()},
             {"name": "Bengaluru layers", "detail": "Elevation, land cover, drains, lakes", "ready": city.exists()},
         ],
     }
@@ -470,7 +470,7 @@ def sensitivity(r: Sens):
     return {"effects": eff, "map": b64(z), "target": b64(tm.astype("float32")), "day": day}
 
 
-# ---------------------------------------------------------------- observed kit fields (the map page)
+# ---------------------------------------------------------------- observed weather fields (the map page)
 @app.get("/api/observed")
 def observed(date: str):
     arr, times, lat, lon, lsm = kit()
@@ -919,7 +919,7 @@ def smoke_run(body: SmokeReq):
     }
 
 
-# ---------------------------------------------------------------- past: the wettest Bengaluru week in the kit
+# ---------------------------------------------------------------- past: the wettest Bengaluru week in the data
 @lru_cache(1)
 def _wettest():
     """By rule, never by date: the 7 days with the most rain in Bengaluru's 1-degree cell, 2005-2021."""

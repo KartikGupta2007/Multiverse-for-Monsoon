@@ -17,7 +17,7 @@ from dashboard import config
 
 CACHE = config.ROOT / "data" / "web" / "photos"
 OUT = Path(__file__).resolve().parents[1] / "web" / "public" / "photos"
-UA = {"User-Agent": "IndiaClimateTwin/0.1 (student hackathon project)"}
+UA = {"User-Agent": "IndiaClimateTwin/0.1 (student project)"}
 PHOTOS = {  # key -> Commons page id (the file titles hold dates, which the repo scan reads as weather dates)
     "above": 62071056,
     "sundarbans": 178760136,

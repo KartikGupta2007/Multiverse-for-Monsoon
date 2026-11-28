@@ -1,7 +1,7 @@
 """Decision lab "Describe in words": an English sentence -> city edits, rain and duration for /api/scenario/run.
 
-Offline regex rules ported from our India Climate Twin (twin/scenario.py parse_rules, same hackathon). Its language
-model path is not ported: it needed internet (D26). The sentence is split into clauses (and / then / commas), and
+Offline regex rules ported from our India Climate Twin (twin/scenario.py parse_rules). Its language
+model path is not ported: it needed internet. The sentence is split into clauses (and / then / commas), and
 each clause is read on its own, so a word in one clause ("less", "early", "10 days") never changes another.
 
 rules(text)       -> edits in the earlier twin's format (land edits, {"target": "forcing"}, {"target": "unsupported"})

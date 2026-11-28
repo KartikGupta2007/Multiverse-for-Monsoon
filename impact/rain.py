@@ -1,6 +1,6 @@
 """Heavy rain flags and 3-day accumulated rain. Screening model, not full physics.
 
-Thresholds (team/DATA_REPORT.md §7): > 10 mm/day is the grader's heavy-rain event (strictly greater); 20 and 50
+Thresholds (team/DATA_REPORT.md §7): > 10 mm/day is the standard heavy-rain event (strictly greater); 20 and 50
 mm/day are diagnostic levels; 64.5 mm/day is the IMD "heavy rain" class for a station. On a 1-degree grid a
 cell mean is far smoother than a station, so >= 64.5 mm is rare here (0.15 % of training cell-days).
 """

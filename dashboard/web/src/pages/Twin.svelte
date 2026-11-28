@@ -152,16 +152,16 @@
           {#if !Object.values(days.interesting).flat().some((p: any) => p.date === run.date)}<option value={run.date}>{longDate(run.date)}</option>{/if}
         </select>
         <input type="date" aria-label="Any start day" value={run.date} min={days.first} max={days.last} onchange={(e) => pickDay(e.currentTarget.value)} />
-        <p class="hint">Days are picked by rule from the kit data (2005–2021), or choose any date.</p>
+        <p class="hint">Days are picked by rule from the weather data (2005–2021), or choose any date.</p>
       </div>
       <Slider label="Days to run" bind:value={run.steps} min={1} max={30} ticks={[1, 10, 20, 30]} />
       <div class="stack">
         <span class="label">Shock</span>
         <div class="seg kinds">{#each KINDS as [key, t]}<button aria-pressed={kind === key} onclick={() => (kind = key)}>{t}</button>{/each}</div>
         {#if kind === 'warm_bay'}
-          <Slider label="Bay of Bengal warmer by" bind:value={dK} min={0.5} max={6} step={0.5} unit="K" hint="The benchmark's own shock is +3 K, with water vapour up 5 % per K." />
+          <Slider label="Bay of Bengal warmer by" bind:value={dK} min={0.5} max={6} step={0.5} unit="K" hint="The standard shock is +3 K, with water vapour up 5 % per K." />
         {:else if kind === 'weak_arabian_wind'}
-          <Slider label="Arabian Sea wind kept" bind:value={factor} min={0.1} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} hint="The benchmark's own shock keeps 60 % of the surface wind." />
+          <Slider label="Arabian Sea wind kept" bind:value={factor} min={0.1} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} hint="The standard shock keeps 60 % of the surface wind." />
         {:else if kind === 'zero'}
           <p class="hint">Adds nothing. The Multiverse must match Timeline Prime to the last bit.</p>
         {:else if kind === 'custom'}
@@ -244,7 +244,7 @@
 
     {#if res.truth && skill && obs}
       <div class="head"><h2>Check against what happened</h2>
-        <p class="hint">This start day is in the kit data, so the forecast can be scored against the observed days and against "repeat yesterday", the benchmark's baseline. Skill above 0 beats it.</p></div>
+        <p class="hint">This start day is in the weather data, so the forecast can be scored against the observed days and against "repeat yesterday", the usual baseline. Skill above 0 beats it.</p></div>
       <dl class="skill">{#each leads as d}<div><dt>Skill, day {d}</dt><dd class:good={skill[d - 1] > 0}>{skill[d - 1] >= 0 ? '+' : ''}{skill[d - 1].toFixed(2)}</dd></div>{/each}</dl>
       <div class="two-col">
         <div><h3>{CHANNELS[k].name}: error per day, latitude-weighted</h3>
@@ -259,7 +259,7 @@
         {:else}<p class="hint">Move the day slider past the start to compare maps.</p>{/if}
       </div>
     {:else}
-      <p class="hint note">The observed days after this start are not all in the kit data, so there is nothing to score against.</p>
+      <p class="hint note">The observed days after this start are not all in the weather data, so there is nothing to score against.</p>
     {/if}
 
     <div class="head"><h2>Physics health</h2>

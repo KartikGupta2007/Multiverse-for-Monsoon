@@ -1,4 +1,4 @@
-"""HTTP server for the grader: POST /health, POST /simulate (team/PS.md §3, team/CONTRACT.md §4).
+"""HTTP server for the model: POST /health, POST /simulate (API in team/CONTRACT.md §4).
 
 Usage: python serve.py --port 8000
 Offline, CPU only. Reads only weights/. The model is loaded before the server starts listening.
@@ -29,7 +29,7 @@ def _bad(msg: str) -> JSONResponse:
 
 
 def _array(value, shape, name):
-    """Nested lists (the canonical wire format) or the kit's tolerated {"b64", "shape"} little-endian float32 form."""
+    """Nested lists (the canonical wire format) or the also-accepted {"b64", "shape"} little-endian float32 form."""
     try:
         if isinstance(value, dict):
             raw = base64.b64decode(value["b64"], validate=True)
@@ -47,7 +47,7 @@ def _array(value, shape, name):
     return a
 
 
-@app.post("/health")  # the kit's client uses POST
+@app.post("/health")  # the Python client uses POST
 @app.get("/health")  # also answers a GET, for a check by hand (curl, a browser)
 async def health():
     return {"status": "ready", "model_name": rollout.MODEL_NAME}

@@ -21,7 +21,7 @@ DEFAULT_COEFS = {
 
 def current_coefs() -> dict:
     """City heat coefficients fitted on NASA MODIS land-surface temperature (bridge/engines/heat_coefs.json, from
-    scripts/calibrate_heat.py; allowed for extensions under D24), else the rough literature DEFAULT_COEFS."""
+    scripts/calibrate_heat.py; allowed for the city engines), else the rough literature DEFAULT_COEFS."""
     import json
     from pathlib import Path
 

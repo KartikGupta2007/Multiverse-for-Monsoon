@@ -11,5 +11,5 @@ export const toUv = (lon: number, lat: number): [number, number] => [
   (BBOX[3] - lat) / (BBOX[3] - BBOX[1]),
 ]
 
-// The kit's 1 degree grid (team/CONTRACT.md D10), cell centres, south row first: the twin and the observed fields share it
+// The dataset's 1 degree grid (team/CONTRACT.md), cell centres, south row first: the twin and the observed fields share it
 export const GRID = { w: 36, h: 32, lon0: 65.5, lat0: 6.5, step: 1 }

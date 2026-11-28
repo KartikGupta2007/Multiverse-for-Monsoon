@@ -83,7 +83,7 @@
 <main class="page">
   <header>
     <h1>City zoom</h1>
-    <p class="lead">From India to a street: the same two live runs drive our India Climate Twin's Bengaluru engines for flood and heat. The city layers (30 m terrain, drains, lakes, land cover) come from that earlier twin, built in this same hackathon. Screening models.</p>
+    <p class="lead">From India to a street: the same two live runs drive our India Climate Twin's Bengaluru engines for flood and heat. The city layers (30 m terrain, drains, lakes, land cover) come from that earlier twin, our previous project. Screening models.</p>
     <RunBar describe={rain?.describe} />
   </header>
   {#if rainErr}<Missing error={rainErr} what="The Bengaluru run" />{/if}

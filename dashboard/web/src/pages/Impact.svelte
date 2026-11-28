@@ -26,7 +26,7 @@
       series: [{ name: 'Heatwave, Prime', values: res.prime.heatwave, color: '#e0a07a' }, { name: 'Heatwave, Multiverse', values: res.multi.heatwave, color: '#c73a1d' },
                { name: 'Humid heat, Prime', values: res.prime.humid, color: '#9fb7bb', dash: true }, { name: 'Humid heat, Multiverse', values: res.multi.humid, color: '#0a4c5c', dash: true }],
       unit: 'cells', map: 'feels', mapTitle: 'Feels like', ramp: { ...RAMPS.tmax, lo: 0, hi: 50, ticks: [0, 25, 50] }, du: '°C' },
-    { title: 'Heavy rain', what: 'Cells with more than 10 mm of rain in a day, the heavy-rain level the benchmark scores, and rain added up over three days.',
+    { title: 'Heavy rain', what: 'Cells with more than 10 mm of rain in a day, the standard heavy-rain level, and rain added up over three days.',
       series: [{ name: 'Prime', values: res.prime.rain10, color: '#7fb7cf' }, { name: 'Multiverse', values: res.multi.rain10, color: '#1b62a5' }],
       unit: 'cells', map: 'acc3', mapTitle: '3-day rain', ramp: { ...RAMPS.rain, hi: 250, ticks: [0, 20, 100, 250] }, du: 'mm' },
     { title: 'Crop water stress', what: 'A soil-water bucket on Indian land, filled by the twin\'s rain and emptied by evaporation from its temperature. 0 means enough water, 1 means crops wilt.',

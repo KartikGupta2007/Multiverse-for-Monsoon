@@ -18,7 +18,7 @@ from monsoon.model import Net, Norm, static_planes
 MODEL_NAME = "persistence-fallback"
 TP_CAP_MM = 50.0  # see _member_rollout(); chosen so the shock stability check passes on validation
 # Physical limits for every rollout day (t2m K, tp mm/day, u10 and v10 m/s, msl Pa, tcwv kg/m2): the training years'
-# minimum and maximum widened by 10 % of the range; t2m stays 0.5 K inside the grader's validity band; rain and water
+# minimum and maximum widened by 10 % of the range; t2m stays 0.5 K inside the validity band; rain and water
 # vapour get a wider top (2x and 1.25x the training maximum), because one member's cyclone core can pass the narrow one
 # on day 1. Never reached in 10- or 30-day runs (bit-identical output); they stop 60-100 day runs drifting away.
 BOUNDS = {
@@ -83,7 +83,7 @@ def _member_rollout(m: dict, x: np.ndarray, doy, steps: int) -> np.ndarray:
         out = norm.to_phys_t(m["net"].rollout(z, _M["static"], d, steps, m["bounds"]))[0].numpy()
     # Heavy-rain calibration on the output only (the rollout itself ran unscaled). The factor scales only the first
     # TP_CAP_MM of rain, so the 10 mm heavy-rain decision is unchanged and big rain totals (cyclone cores) are not
-    # inflated (keeps shock responses within the grader's 5-std stability limit). Last factor for longer leads.
+    # inflated (keeps shock responses within the 5-std stability limit). Last factor for longer leads.
     f = m["tp_factor"][np.minimum(np.arange(steps), len(m["tp_factor"]) - 1)][:, None, None]
     tp = out[:, 1]
     out[:, 1] = np.where(tp <= TP_CAP_MM, tp * f, TP_CAP_MM * f + (tp - TP_CAP_MM))
