@@ -1,6 +1,7 @@
 # Multiverse of Monsoon
 
-**A causal digital twin of India's weather.** Change one thing (a warmer Bay of Bengal, a faltering Arabian Sea
+**A causal digital twin of India's weather**: an open-source AI weather model for what-if monsoon simulations, from
+India-wide shocks down to street-level floods. Change one thing (a warmer Bay of Bengal, a faltering Arabian Sea
 wind) and watch the consequence travel: first locally, then across the subcontinent, all the way down to a street in
 Bengaluru.
 
@@ -19,6 +20,8 @@ timelines into heat stress, heavy rain, crop water stress, city floods and smoke
 - **From India to a street.** The twin's own rain over Bengaluru drives a 30 m flood and heat engine.
 - **Honest.** Every page that uses a simplified model says so, and a validation page lists what was checked and how.
 
+If this project is useful to you, please **star the repo**. Stars help other people find it.
+
 ## Contents
 [What you can do](#what-you-can-do) ·
 [How it works](#how-it-works) ·
@@ -28,6 +31,7 @@ timelines into heat stress, heavy rain, crop water stress, city floods and smoke
 [Train and evaluate](#train-and-evaluate) ·
 [Project layout](#project-layout) ·
 [Limits](#limits) ·
+[FAQ](#faq) ·
 [Data and credits](#data-and-credits)
 
 ## What you can do
@@ -323,6 +327,38 @@ fitted on NASA MODIS land-surface temperature over Bengaluru (vegetation cools b
   training range may give unrealistic answers.
 - **Data period.** Trained on 2005–2017 only; trends after that are not in the training data.
 
+## FAQ
+
+**Is there an open-source digital twin or AI weather model for India?**
+Yes. Multiverse of Monsoon is an open-source causal digital twin of India's weather. An ensemble of three small PyTorch
+CNNs forecasts temperature, rain, wind, pressure and water vapour on a 1° grid over India, day by day, from three
+observed days. The trained weights ship in this repo.
+
+**How do I run a what-if (counterfactual) monsoon or climate simulation?**
+Start the model server and the dashboard ([Quick start](#quick-start)), open the Twin page, pick a start day and a
+shock (for example "Bay of Bengal 3 °C warmer"), and run. The twin runs the forecast with and without the shock, and
+the difference map shows the shock's own effect. You can also call `POST /simulate` with a `perturbation` directly.
+
+**Can a weather forecast model run on a laptop without a GPU or internet?**
+Yes. A 10-day forecast takes 0.1–0.15 s on a laptop CPU, fully offline. The model server needs about 210 MB of memory.
+
+**How accurate is it?**
+On unseen test years (2020–2021) the day-1 temperature error is 0.76 °C, and the day-1 error is about 30 % smaller than
+"repeat yesterday". It catches 61–74 % of days with more than 10 mm of rain. By day 8 its skill falls to the seasonal
+average. See [How good is it](#how-good-is-it).
+
+**Can it model urban flooding, heat or air pollution in Indian cities?**
+For Bengaluru, yes. The twin's rain drives a 30 m flood engine built on the city's terrain, drains and lakes, plus a
+city heat model and a smoke (PM2.5) model. Other cities need their own city layers. See [Limits](#limits).
+
+**What does "causal" mean here?**
+The networks use only 3 × 3 convolutions, with no pooling or attention, so a shock cannot jump across the map. On
+unseen years 83–95 % of a shock's day-1 effect stays inside the shocked area, and it then spreads day by day, like real
+weather. A zero shock gives a bit-identical forecast.
+
+**How do I cite it?**
+Use the "Cite this repository" button on GitHub, which reads [CITATION.cff](CITATION.cff).
+
 ## Data and credits
 - Weather: the yug-monsoon-kit dataset (`india_climate_train.nc`), daily, 2005–2021, 1° grid
 - Population: WorldPop
@@ -330,3 +366,5 @@ fitted on NASA MODIS land-surface temperature over Bengaluru (vegetation cools b
 - Satellite imagery and vegetation: NASA EOSDIS GIBS (MODIS NDVI, Blue Marble, VIIRS)
 - Land cover, lakes and drains: ESA WorldCover 2021, OpenStreetMap contributors, BBMP through OpenCity
 - National outline: Survey of India, through DataMeet (CC BY 4.0)
+
+The code is released under the [MIT License](LICENSE). The data layers listed above keep their own licences.
