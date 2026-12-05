@@ -367,4 +367,4 @@ Use the "Cite this repository" button on GitHub, which reads [CITATION.cff](CITA
 - Land cover, lakes and drains: ESA WorldCover 2021, OpenStreetMap contributors, BBMP through OpenCity
 - National outline: Survey of India, through DataMeet (CC BY 4.0)
 
-The code is released under the [MIT License](LICENSE). The data layers listed above keep their own licences.
+The code is released under the [Apache License 2.0](LICENSE). The data layers listed above keep their own licences.
