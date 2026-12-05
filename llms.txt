@@ -10,7 +10,7 @@ Key facts:
 - Data: daily 2005–2021. Train 2005–2017, validation 2018–2019, test 2020–2021.
 - Test-year results: day-1 temperature error 0.76 °C; about 30 % smaller error than "repeat yesterday" on day 1; 61–74 % of rain days above 10 mm caught; 83–95 % of a shock's day-1 effect stays inside the shocked area; zero shock is bit-identical.
 - API: `serve.py` (FastAPI) with `POST /simulate` taking 3 initial days and an optional perturbation, returning an N-day rollout.
-- Licence: MIT for the code. Citation: `CITATION.cff` in the repository root.
+- Licence: Apache-2.0 for the code. Citation: `CITATION.cff` in the repository root.
 
 ## Docs
 - [README](https://github.com/KartikGupta2007/Multiverse-for-Monsoon/blob/main/README.md): what it does, how it works, results, quick start, API, training, limits
