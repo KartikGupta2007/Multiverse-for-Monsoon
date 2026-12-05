@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Multiverse of Monsoon: a causal digital twin of India's weather"
+abstract: >-
+  Open-source causal digital twin of India's weather. A small PyTorch CNN
+  ensemble rolls India's weather forward day by day from three observed days,
+  then runs again with a user-chosen shock (for example a warmer Bay of Bengal)
+  to isolate the shock's footprint. The results drive heat stress, heavy rain,
+  crop water stress, and street-level flood, heat and smoke models for
+  Bengaluru. Runs offline on a laptop CPU.
+authors:
+  - given-names: Kartik
+    family-names: Gupta
+  - given-names: Shwetank
+    family-names: Gupta
+  - given-names: Suraj
+    family-names: Lakhyani
+  - given-names: Soham
+    family-names: Gangopadhyay
+license: MIT
+repository-code: "https://github.com/KartikGupta2007/Multiverse-for-Monsoon"
+url: "https://github.com/KartikGupta2007/Multiverse-for-Monsoon"
+keywords:
+  - digital twin
+  - weather forecasting
+  - Indian monsoon
+  - counterfactual simulation
+  - what-if analysis
+  - deep learning
+  - PyTorch
+  - climate risk
+  - urban flooding
+  - Bengaluru
