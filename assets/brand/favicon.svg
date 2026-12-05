@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Twinsoon</title>
+<style>.l{fill:#07303a} @media (prefers-color-scheme: dark) { .l{fill:#e7f2f2} }</style>
+<clipPath id="fl"><path d="M0 0H128V256H0Z"/></clipPath><clipPath id="fr"><path d="M128 0H256V256H128Z"/></clipPath>
+<path class="l" d="M128 18C70 67 41 110 41 147C41 200 82 238 128 238C174 238 215 200 215 147C215 110 186 67 128 18Z" clip-path="url(#fl)"/><path d="M128 18C70 67 41 110 41 147C41 200 82 238 128 238C174 238 215 200 215 147C215 110 186 67 128 18Z" fill="#f3a712" clip-path="url(#fr)"/>
+</svg>

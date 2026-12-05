@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T00:00:00Z",
+  "title": "Design System: Twinsoon",
+  "extensions": {
+    "colorMeta": {
+      "deep-monsoon-teal": { "role": "neutral", "displayName": "Deep Monsoon Teal", "canonical": "#07303a" },
+      "mist-paper": { "role": "neutral", "displayName": "Mist Paper", "canonical": "#e7f2f2" },
+      "slate-ink": { "role": "neutral", "displayName": "Slate Ink", "canonical": "#3f6770" },
+      "mist": { "role": "neutral", "displayName": "Mist", "canonical": "#8fb0b6" },
+      "monsoon-saffron": { "role": "primary", "displayName": "Monsoon Saffron", "canonical": "#f3a712" },
+      "deep-saffron": { "role": "primary", "displayName": "Deep Saffron", "canonical": "#e0820b" },
+      "burnt-saffron-text": { "role": "primary", "displayName": "Burnt Saffron Text", "canonical": "#8f4c00" }
+    },
+    "typographyMeta": {
+      "wordmark": { "displayName": "Wordmark", "purpose": "The lowercase name in the legend and logo only." },
+      "chart-title": { "displayName": "Chart title", "purpose": "One sentence-case title per plate." },
+      "label": { "displayName": "Label", "purpose": "Table headers, degree ticks, dated line labels." }
+    },
+    "motion": [
+      { "name": "plot", "value": "stroke-dashoffset 1 -> 0, 1.4s cubic-bezier(.16,1,.3,1), 0.75s stagger in date order", "purpose": "Dated lines draw themselves once, like a chart plotter; reduced motion shows the final chart." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Legend box",
+      "kind": "card",
+      "refersTo": "chart-plate-light",
+      "description": "Ruled legend holding the name, tagline and line key, as on a printed weather chart.",
+      "html": "<div class=\"ds-legend\"><b class=\"ds-legend-name\">twinsoon</b><p>India's weather, and the one that could have been.</p><hr><p><span class=\"ds-key\"></span>Where the shock has changed the rain</p></div>",
+      "css": ".ds-legend { border: 1.2px solid #07303a; background: #e7f2f2; color: #07303a; padding: 26px; font-family: 'Anek Latin', system-ui, sans-serif; max-width: 420px; } .ds-legend-name { font-size: 56px; font-weight: 660; letter-spacing: -0.02em; } .ds-legend hr { border: 0; border-top: 1.2px solid #07303a; margin: 18px -26px; } .ds-key { display: inline-block; width: 40px; border-top: 2.6px solid #e0820b; margin-right: 14px; vertical-align: middle; }"
+    },
+    {
+      "name": "Dated isoline label",
+      "kind": "custom",
+      "description": "A date set on its line with a halo in the ground colour.",
+      "html": "<span class=\"ds-date\">6 May</span>",
+      "css": ".ds-date { font-family: 'Anek Latin', system-ui, sans-serif; font-weight: 640; font-size: 18px; letter-spacing: 0.02em; color: #8f4c00; text-shadow: 0 0 3px #e7f2f2, 0 0 3px #e7f2f2; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Weather Service Chart",
+    "overview": "Twinsoon is presented the way India's weather has always been published: as a printed chart. Every line on the chart is drawn by the twin itself. The system is calm and exact, with two working colours: ink for what is, saffron for what the shock changed.",
+    "keyCharacteristics": [
+      "Every graphic is generated from model output (tools/brand/), so it rebuilds from the repo.",
+      "One chart, two printings: ink on mist paper for light mode, mist on deep monsoon teal for dark mode.",
+      "Saffron marks change, and only change.",
+      "Text in graphics is converted to outlines in Anek, the dashboard's face."
+    ],
+    "rules": [
+      { "name": "The Saffron Means Change Rule", "body": "Saffron is used only for what the shock changed (and the mark that stands for it). Never for decoration, links or emphasis.", "section": "colors" },
+      { "name": "The Two Printings Rule", "body": "Every README graphic ships as a light and a dark printing of the same drawing, switched with <picture> and prefers-color-scheme.", "section": "colors" },
+      { "name": "The Sentence Case Rule", "body": "Titles and labels are sentence case. No tracked all-caps eyebrows above anything.", "section": "typography" }
+    ],
+    "dos": [
+      "Do draw every chart line from model output and name the run in the caption.",
+      "Do ship a light and a dark printing of every graphic.",
+      "Do keep the plotter motion: lines draw in date order once, with a reduced-motion final state."
+    ],
+    "donts": [
+      "Don't add badge walls or emoji bullets; facts go in a plain footnote line.",
+      "Don't use saffron for anything the shock did not change.",
+      "Don't put an eyebrow label above a heading."
+    ]
+  }
+}
